@@ -293,3 +293,21 @@ export function getAllFiles(cwd, keep) {
   }
   return files;
 }
+
+// Untracked files git does not ignore, so a file an agent just wrote is still checked (#11).
+export function getUntrackedFiles(cwd, keep) {
+  const paths = git(['ls-files', '--others', '--exclude-standard', '-z'], cwd).split('\0').filter(Boolean);
+  const files = [];
+  for (const path of paths) {
+    if (!keep(path)) {
+      continue;
+    }
+    // A file the working tree lost between the listing and the read is skipped, not
+    // reported as unreadable.
+    const lines = readSourceLines(cwd, path);
+    if (lines) {
+      files.push({ path, lines });
+    }
+  }
+  return files;
+}

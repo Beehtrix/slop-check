@@ -7,7 +7,7 @@ import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
-import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommitFiles, getCommits, getDiffText, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
+import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommitFiles, getCommits, getDiffText, getUntrackedFiles, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
 import { getExtension, getLanguage, getRuleExtension } from './languages.js';
 import { scoreFindings } from './score.js';
 
@@ -170,6 +170,9 @@ export function runCheck(options) {
     }
     const diffText = getDiffText(root, { mode: 'branch', base: base ? base.sha : null });
     files = parseDiff(diffText).filter((file) => isChecked(file.path));
+    // A branch run reads the diff, so a file that was never added was not checked at all.
+    const seen = new Set(files.map((file) => file.path));
+    files = [...files, ...getUntrackedFiles(root, isChecked).filter((file) => !seen.has(file.path))];
     commits = base ? getCommits(root, base.sha) : [];
   }
 

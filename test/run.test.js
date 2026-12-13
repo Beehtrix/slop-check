@@ -636,3 +636,37 @@ test('commit-msg mode detects non-# auto comment prefix without scissors', (t) =
   assert.equal(result.addedLines, 2);
   assert.deepEqual(result.findings.map((f) => f.rule), ['buzzword']);
 });
+
+// An AI assistant writes a file and runs the check before `git add`, so branch mode has to
+// see it. A file git ignores stays out, and --staged stays staged-only (#11).
+function makeUntrackedRepo(t, ignoreLine) {
+  const dir = makeTempDir(t, 'slop-check-untracked-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Test');
+  git(dir, 'config', 'user.email', 'test@example.com');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  writeFileSync(join(dir, 'clean.js'), 'const a = 1;\n');
+  if (ignoreLine) {
+    writeFileSync(join(dir, '.gitignore'), `${ignoreLine}\n`);
+  }
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'chore: start');
+  writeFileSync(join(dir, 'untracked.js'), 'function f() {\n  debugger;\n}\n');
+  return dir;
+}
+
+test('branch mode checks untracked files', (t) => {
+  const dir = makeUntrackedRepo(t);
+  const result = runCheck({ cwd: dir, mode: 'branch' });
+  assert.deepEqual([...new Set(result.findings.map((finding) => finding.file))], ['untracked.js']);
+  assert.deepEqual(ruleIds(result), ['debug-leftover']);
+});
+
+test('branch mode skips untracked files that git ignores', (t) => {
+  const dir = makeUntrackedRepo(t, 'untracked.js');
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), []);
+});
+
+test('staged mode still checks staged changes only', (t) => {
+  const dir = makeUntrackedRepo(t);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), []);});
