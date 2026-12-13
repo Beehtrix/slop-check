@@ -53,6 +53,7 @@ export function tracksMultilineStrings(extension) {
 }
 
 const QUOTES = ['"', "'", '`'];
+const JSX_EXTENSIONS = new Set(['jsx', 'tsx']);
 const REGEX_PREFIX_KEYWORDS = new Set([
   'return',
   'throw',
@@ -155,8 +156,15 @@ function isShift(text, index, extension) {
   return before.lastIndexOf('((') > before.lastIndexOf('))');
 }
 
-function findInlineMarker(text, marker, extension, state, code) {
-  let quote = state?.quote ?? null;
+// Between the `>` that closes a tag and the next `<` is JSX text, where quotes and
+// backticks are shown, not parsed (#181).
+function isJsxText(text, index) {
+  const open = text.lastIndexOf('<', index - 1);
+  const close = text.lastIndexOf('>', index - 1);
+  return close !== -1 && close > open;
+}
+
+function findInlineMarker(text, marker, extension, state) {  let quote = state?.quote ?? null;
   // Each open ${...} expression has its own brace depth; a nested template
   // can start another expression before the outer one ends.
   const interpolation = state?.interpolation;
@@ -213,6 +221,11 @@ function findInlineMarker(text, marker, extension, state, code) {
     if (QUOTES.includes(char)) {
       code?.push('""');
       if (char === "'" && extension === 'rs' && isRustLifetime(text, i)) {
+        continue;
+      }
+      // In JSX text a backtick is a character the page shows, not a string opener,
+      // so it must not hide the comments on the lines below it (#181).
+      if (char === '`' && JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
         continue;
       }
       const triple = char.repeat(3);

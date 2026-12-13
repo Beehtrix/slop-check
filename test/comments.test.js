@@ -209,3 +209,23 @@ test('a leading ! is dropped from a Zig doc comment only', () => {
   assert.equal(getComment('//! Let me check', 'slash', 'js'), '! Let me check');
   assert.equal(getComment('//! Let me check', 'slash', 'sol'), '! Let me check');
 });
+
+test('a backtick in JSX text does not open a template literal', () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('export const A = () => <p>Press the ` key</p>;', 'slash', 'jsx', state), null);
+  assert.equal(state.quote, null);
+  assert.equal(getComment('  // Let me check the total', 'slash', 'jsx', state), 'Let me check the total');
+});
+
+test('a backtick in JSX text does not hide comments in a .tsx file either', () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  getComment('const A = () => <p>Press the ` key</p>;', 'slash', 'tsx', state);
+  assert.equal(state.quote, null);
+  assert.equal(getComment('const b = 2; // let me check this', 'slash', 'tsx', state), 'let me check this');
+});
+
+test('a template literal in code still carries to the next line', () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const text = `a ${b} c', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, '`');
+  assert.equal(getComment('end`; // keep me', 'slash', 'tsx', state), 'keep me');});
