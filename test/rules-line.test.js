@@ -572,3 +572,25 @@ describe('speed', () => {
     assert.ok(performance.now() - start < 100, `took ${performance.now() - start} ms`);
   });
 });
+
+describe('placeholder-test', () => {
+  test('flags a test that cannot fail (#186)', () => {
+    assertFlags('placeholder-test', 'test/cart.test.js', '  expect(true).toBe(true);');
+    assertFlags('placeholder-test', 'test/cart.test.ts', 'expect(true).toEqual(true)');
+    assertFlags('placeholder-test', 'test/cart.test.js', 'expect(true).toBeTruthy();');
+    assertFlags('placeholder-test', 'test/cart.test.js', "it('removes an item', () => {});");
+    assertFlags('placeholder-test', 'test/cart.test.js', "test('adds', async () => {})");
+    assertFlags('placeholder-test', 'test/test_cart.py', '    assert True');
+    assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass');
+  });
+
+  test('stays quiet on a real assertion, a todo and a plain file (#186)', () => {
+    assertClean('placeholder-test', 'test/cart.test.js', "expect(result).toBe(true);");
+    assertClean('placeholder-test', 'test/test_cart.py', 'assert result');
+    assertClean('placeholder-test', 'test/cart.test.js', "it.todo('removes an item');");
+    assertClean('placeholder-test', 'src/cart.py', 'assert True');
+    assertClean('placeholder-test', 'src/cart.py', 'def test_total(): pass');
+    assertClean('placeholder-test', 'src/cart.js', '  expect(true).toBe(true);');
+    assertClean('placeholder-test', 'test/cart.test.js', "expect(value).toBeTruthy();");
+  });
+});

@@ -10,6 +10,24 @@ const LOW = 1;
 const TYPESCRIPT_EXTENSIONS = ['ts', 'tsx', 'mts', 'cts'];
 const JAVASCRIPT_EXTENSIONS = ['js', 'jsx', 'mjs', 'cjs', ...TYPESCRIPT_EXTENSIONS];
 
+// A test that cannot fail tests nothing (#186). The assertions name the literal
+// `true`; `expect(result).toBe(true)` and `assert result` compare a real value
+// and stay clean, and `it.todo` is Jest's own way to list a planned test.
+const PLACEHOLDER_TEST_CALLS = [
+  /\b(?:expect|assert)\s*\(\s*true\s*\)\.(?:toBe|toEqual|toBeTruthy)\s*\(\s*true?\s*\)/,
+  /\bexpect\s*\(\s*true\s*\)\.toBeTruthy\s*\(\s*\)/,
+  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1).)*\1\s*,\s*(?:async\s*)?\(\s*\)\s*=>\s*\{\s*\}\s*,?\s*\)/,
+  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1).)*\1\s*,\s*(?:async\s*)?function\s*\(\s*\)\s*\{\s*\}\s*,?\s*\)/,
+];
+
+// Python: a body that is only `assert True`, or a one-line test that only
+// `pass`es. Both are read in test files only, where the corpus shows them, so a
+// control-flow `assert True` in ordinary code stays quiet.
+const PLACEHOLDER_TEST_LINES = [
+  /^\s*assert True\s*$/,
+  /^\s*def test_\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?:\s*pass\s*$/,
+];
+
 const PLACEHOLDER_CODE = [
   /^(?:\.{3}|…)\s*[([]?\s*(?:existing|rest of|remaining|other|previous|unchanged|keep (?:the )?rest)\b/i,
   // The same leftover worded as a sentence or a bracketed tag (#36). The sentence must end
@@ -578,6 +596,23 @@ export const RULES = [
     message: 'Unfinished code pasted from a chat.',
     appliesTo: isCodeFile,
     check: (ctx) => ctx.comment !== null && matchesAny(ctx.comment, PLACEHOLDER_CODE),
+  },
+  {
+    id: 'placeholder-test',
+    weight: MEDIUM,
+    defaultOn: true,
+    scope: 'line',
+    message: 'This test cannot fail, so it checks nothing.',
+    appliesTo: (file) => file.isTest && (JAVASCRIPT_EXTENSIONS.includes(file.extension) || file.extension === 'py'),
+    check: (ctx) => {
+      if (ctx.isCommentLine) {
+        return false;
+      }
+      if (ctx.file.extension === 'py') {
+        return matchesAny(ctx.text, PLACEHOLDER_TEST_LINES);
+      }
+      return matchesAny(ctx.text, PLACEHOLDER_TEST_CALLS);
+    },
   },
   {
     id: 'catch-rethrow',
