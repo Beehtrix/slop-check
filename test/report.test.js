@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatText, formatJson } from '../src/report.js';
+import { formatText, formatJson, formatGitlab } from '../src/report.js';
 
 const RESULT = {
   base: 'origin/main',
@@ -79,4 +79,18 @@ test('text report formats commit-msg mode without file counts or --all hint', ()
   const empty = { ...dirty, addedLines: 0, findings: [], score: 0, label: 'Hand-written', color: 'brightgreen' };
   const emptyText = formatText(empty, { color: false });
   assert.match(emptyText, /^slop-check {2}commit message {2}0 lines\n\nNothing to check\.\n$/);
+});
+
+test('gitlab report is one entry per file finding with a stable fingerprint', () => {
+  const report = JSON.parse(formatGitlab(RESULT));
+  assert.equal(report.length, 3);
+  const entry = report.find((item) => item.check_name === 'empty-catch');
+  assert.deepEqual(entry.location, { path: 'src/user.js', lines: { begin: 57 } });
+  assert.equal(entry.severity, 'major');
+  assert.equal(entry.description, 'Error swallowed. Log it, handle it, or let it throw.');
+  assert.match(entry.fingerprint, /^[0-9a-f]{64}$/);
+  assert.deepEqual(JSON.parse(formatGitlab(RESULT)), report);
+  // A commit-level finding has no file, so it is not part of a code quality report.
+  assert.equal(report.find((item) => item.check_name === 'em-dash'), undefined);
+  assert.equal(report.find((item) => item.check_name === 'buzzword').severity, 'info');
 });

@@ -1,4 +1,5 @@
 // Prints a result as text for people or as JSON for scripts.
+import { createHash } from 'node:crypto';
 
 const RULE_COLUMN = 24;
 const COLORS = { bold: 1, dim: 2, red: 31, green: 32, yellow: 33 };
@@ -110,6 +111,34 @@ export function formatText(result, options) {
   }
   out.push('');
   return out.join('\n');
+}
+
+const GITLAB_SEVERITY = [
+  [5, 'major'],
+  [2, 'minor'],
+  [0, 'info'],
+];
+
+function gitlabSeverity(weight) {
+  for (const [floor, name] of GITLAB_SEVERITY) {
+    if ((weight ?? 0) >= floor) return name;
+  }
+  return 'info';
+}
+
+export function formatGitlab(result) {
+  const entries = result.findings
+    .filter((finding) => finding.file)
+    .map((finding) => ({
+      description: finding.message,
+      check_name: finding.rule,
+      fingerprint: createHash('sha256')
+        .update(`${finding.rule}:${finding.file}:${finding.line ?? 1}:${finding.message}`)
+        .digest('hex'),
+      severity: gitlabSeverity(finding.weight),
+      location: { path: finding.file, lines: { begin: finding.line ?? 1 } },
+    }));
+  return `${JSON.stringify(entries, null, 2)}\n`;
 }
 
 export function formatJson(result, options = {}) {

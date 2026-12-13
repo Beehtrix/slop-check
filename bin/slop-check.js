@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { enabledRules, loadConfig } from '../src/config.js';
 import { findRepoRoot, SlopCheckError } from '../src/git.js';
-import { formatJson, formatText } from '../src/report.js';
+import { formatGitlab, formatJson, formatText } from '../src/report.js';
 import { RULES } from '../src/rules.js';
 import { runCheck } from '../src/run.js';
 import { badgeMarkdown } from '../src/score.js';
@@ -22,6 +22,7 @@ Options:
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
+  --gitlab                 print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
@@ -38,6 +39,7 @@ const OPTIONS = {
   stdin: { type: 'boolean' },
   json: { type: 'boolean' },
   badge: { type: 'boolean' },
+  gitlab: { type: 'boolean' },
   'max-score': { type: 'string' },
   ignore: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
@@ -261,7 +263,9 @@ function main() {
   const maxScore = flagMaxScore === null ? config.maxScore : flagMaxScore;
   const passed = maxScore === null || result.score <= maxScore;
 
-  if (flags.json) {
+  if (flags.gitlab) {
+    process.stdout.write(formatGitlab(result));
+  } else if (flags.json) {
     process.stdout.write(formatJson(result, { maxScore, passed }));
   } else if (flags.badge) {
     process.stdout.write(`${badgeMarkdown(result.score, result.color)}\n`);

@@ -347,6 +347,7 @@ slop-check [base]          check the current branch against base
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
+  --gitlab                 print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
@@ -362,6 +363,26 @@ Exit codes: `0` done, `1` score above `--max-score`, `2` usage, git error, or a 
 `maxScore` is the active score limit (`number` or `null`) and `passed` is `true` when the
 score does not exceed it. Each finding has `rule`, `weight`, `message`, and either `file`
 and `line` or `commit`.
+
+## GitLab Code Quality report
+
+`--gitlab` prints a [Code Quality](https://docs.gitlab.com/ee/ci/testing/code_quality.html) report: one
+entry per file finding, with `description`, `check_name` (the rule id), `fingerprint` (a SHA-256 of rule,
+file, line and message, so GitLab keeps the same finding across runs), `severity` (`major` for weight 5 and
+above, `minor` for 2 and above, else `info`) and `location.path` with `location.lines.begin`.
+
+```yaml
+slop-check:
+  image: node:20
+  script:
+    - npx @tisankan/slop-check origin/main --gitlab > gl-code-quality-report.json
+  artifacts:
+    reports:
+      codequality: gl-code-quality-report.json
+```
+
+Commit-level findings have no file and line, so they are not in the report. `--gitlab` and `--json` are
+both plain JSON on stdout; use one of them per run.
 
 ## FAQ
 
