@@ -24,6 +24,7 @@ Options:
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
+  --path <path>            check only this file or folder, or a * pattern (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
@@ -40,6 +41,7 @@ const OPTIONS = {
   badge: { type: 'boolean' },
   'max-score': { type: 'string' },
   ignore: { type: 'string', multiple: true },
+  path: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
   explain: { type: 'string' },
   'no-color': { type: 'boolean' },
@@ -252,7 +254,7 @@ function main() {
     mode = 'commit-msg';
   }
   const diffText = flags.stdin ? readFileSync(0, 'utf8') : undefined;
-  const result = runCheck({ cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText });
+  const result = runCheck({ cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText, paths: flags.path });
   if (result.baseMissing) {
     process.stderr.write(
       'slop-check: no base branch found, checking uncommitted changes only. Pass a base, for example: slop-check trunk\n',
