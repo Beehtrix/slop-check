@@ -295,6 +295,56 @@ repos:
         verbose: true
 ```
 
+## In AI coding agents
+
+An agent's own turn is the cheapest place to catch leftovers: the model is
+still in the session, so it can fix them before you read the diff. Without an
+argument, `slop-check` checks the uncommitted edits, or the branch plus the
+uncommitted edits, so the same command fits a hook that runs when a turn ends.
+
+Claude Code reads hooks from `.claude/settings.json` (or the user file of the
+same name). Run slop-check when the turn stops:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "npx --yes @tisankan/slop-check --max-score 30"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The output lands in the transcript next to the turn that caused it. This
+command does not stop anything: a score over 30 exits 1, and the hook reports
+it.
+
+An agent that feeds hook failures back to the model wants exit code 2 for a
+blocked turn, and a plain exit 1 for a run you want to see but not block. A
+three-line wrapper gives it both, and works for any agent that reads hooks as
+commands with an exit code:
+
+```sh
+#!/bin/sh
+# check the turn, then decide whether it blocks
+out=$(npx --yes @tisankan/slop-check --max-score 30 2>&1)
+rc=$?
+[ -n "$out" ] && printf '%s\n' "$out" >&2
+[ "$rc" -eq 0 ] && exit 0
+exit 2
+```
+
+Save it as `scripts/slop-check-turn.sh`, `chmod +x` it, and point the agent's
+hook at it. With the wrapper, a turn that leaves slop behind is refused once,
+and the model reads the findings in the same session.
+
 ## All options
 
 ```text
