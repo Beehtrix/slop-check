@@ -9,6 +9,10 @@ inputs:
     description: Fail the job when the slop score is above this number (0 to 100). An empty input uses maxScore from .slopcheckrc.json if set.
     required: false
     default: ''
+  fail-on:
+    description: Fail the job when any finding is at or above this severity (`high`, `medium` or `low`), whatever the score. An empty input uses failOn from .slopcheckrc.json if set.
+    required: false
+    default: ''
   scope:
     description: What to check. `diff` (the default) checks the changes since the base, as on a pull request. `all` checks every tracked file, which is what a schedule or workflow_dispatch run needs when there is no diff.
     required: false

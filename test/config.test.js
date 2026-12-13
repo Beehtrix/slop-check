@@ -69,7 +69,7 @@ test('dots and other characters are literal', () => {
 
 test('no config file gives defaults', (t) => {
   const config = loadConfig(dirWithConfig(t));
-  assert.deepEqual(config, { rules: {}, ignore: [], overrides: [], maxScore: null, warnings: [], errors: [] });
+  assert.deepEqual(config, { rules: {}, ignore: [], overrides: [], maxScore: null, failOn: null, warnings: [], errors: [] });
   assert.ok(enabledRules(config).has('empty-catch'));
   assert.ok(!enabledRules(config).has('em-dash'));
   assert.ok(!enabledRules(config).has('ai-attribution'));
@@ -295,3 +295,11 @@ test('enabledRules handles a config object without overrides', () => {
   const enabled = enabledRules({ rules: { 'em-dash': 'on' } }, 'src/app.js');
   assert.equal(enabled.has('em-dash'), true);
 });
+
+test('config reads failOn and rejects an unknown level', (t) => {
+  const ok = loadConfig(dirWithConfig(t, '{ "failOn": "high" }'));
+  assert.equal(ok.failOn, 'high');
+
+  const bad = loadConfig(dirWithConfig(t, '{ "failOn": "severe" }'));
+  assert.equal(bad.failOn, null);
+  assert.match(bad.errors.join(' '), /failOn/);});

@@ -28,7 +28,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--stdin', '--commit-msg', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--all', '--stdin', '--commit-msg', '--json', '--badge', '--max-score', '--fail-on', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -636,3 +636,21 @@ test('.pre-commit-hooks.yaml defines a commit-msg hook whose entry works with ar
   assert.equal(result.code, 1);
   assert.match(result.stdout, /buzzword/);
 });
+
+test('--fail-on exits 1 on a high finding under any score limit', (t) => {
+  const dir = makeDirtyBranch(t);
+  const { code, stderr } = run(dir, ['--max-score', '100', '--fail-on', 'high']);
+  assert.equal(code, 1);
+  assert.match(stderr, /high finding is at or above --fail-on high/);
+});
+
+test('--fail-on stays quiet when no finding reaches the level', (t) => {
+  const dir = makeDirtyBranch(t);
+  assert.equal(run(dir, ['--fail-on', 'low', '--json']).code, 1);
+  assert.equal(run(dir, ['--fail-on', 'low'], {}).code, 1);
+});
+
+test('--fail-on rejects an unknown level', () => {
+  const { code, stderr } = run(tmpdir(), ['--fail-on', 'severe']);
+  assert.equal(code, 2);
+  assert.match(stderr, /high, medium or low/);});

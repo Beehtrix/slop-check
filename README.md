@@ -260,8 +260,8 @@ Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A
     { "files": ["docs/**"], "rules": { "em-dash": "off" } },
     { "files": ["tools/dev-server/**"], "rules": { "debug-leftover": "off" } }
   ],
-  "maxScore": 30
-}
+  "maxScore": 30,
+  "failOn": "high"}
 ```
 
 `ignore` supports `**`, `*` and `?` glob patterns. You can use folder names such as
@@ -348,6 +348,7 @@ slop-check [base]          check the current branch against base
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n
+  --fail-on <level>        exit 1 if any finding is high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
@@ -356,7 +357,12 @@ slop-check [base]          check the current branch against base
   -v, --version            show the version
 ```
 
-Exit codes: `0` done, `1` score above `--max-score`, `2` usage, git error, or a broken `.slopcheckrc.json`.
+`--fail-on <level>` (or `failOn` in the config) fails the run when any finding
+is at or above `high`, `medium` or `low`, whatever the score. A large pull
+request can hold one empty `catch` and still score under any limit a team
+picks; `--fail-on high` catches that case, and leaves the low rules alone.
+
+Exit codes: `0` done, `1` score above `--max-score` or a finding at or above `--fail-on`, `2` usage, git error, or a broken `.slopcheckrc.json`.
 
 `--json` prints `{ score, label, maxScore, passed, base, mode, files, addedLines, findings }`.
 `maxScore` is the active score limit (`number` or `null`) and `passed` is `true` when the
