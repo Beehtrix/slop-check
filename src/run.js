@@ -1,7 +1,7 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
@@ -68,6 +68,21 @@ function runCommitMessageCheck(options) {
   };
 }
 
+// `--path` values are read from the folder the command runs in, then compared with the
+// repo-relative names the report shows. A `*` stands for any part of the rest of the path.
+function globToRegExp(pattern) {
+  const escaped = pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  return new RegExp(`^${escaped}$`);
+}
+
+export function makePathFilter(root, cwd, paths = []) {
+  const patterns = paths.map((value) => relative(root, resolve(cwd, value)).split(sep).join('/'));
+  if (patterns.length === 0) return () => true;
+  return (path) => patterns.some((pattern) => {
+    if (path === pattern || path.startsWith(`${pattern}/`)) return true;
+    return pattern.includes('*') && globToRegExp(pattern).test(path);
+  });}
+
 export function runCheck(options) {
   if (options.mode === 'commit-msg') {
     return runCommitMessageCheck(options);
@@ -76,7 +91,8 @@ export function runCheck(options) {
   const root = isStdin ? options.cwd : findRepoRoot(options.cwd);
   const config = options.config || loadConfig(root);
   const enabled = enabledRules(config);
-  const isChecked = (path) => !isIgnored(path, config) && getLanguage(path) !== null;
+  const inPaths = makePathFilter(root, options.cwd, options.paths);
+  const isChecked = (path) => inPaths(path) && !isIgnored(path, config) && getLanguage(path) !== null;
 
   let base = null;
   let baseMissing = false;

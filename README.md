@@ -349,12 +349,18 @@ slop-check [base]          check the current branch against base
   --badge                  print a README badge for this score
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
+  --path <path>            check only this file or folder, or a * pattern (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
   -h, --help               show help
   -v, --version            show the version
 ```
+
+`--path` keeps only the files under the paths you give, in branch, `--staged` and `--all` mode. Paths are read
+from the folder you run the command in, and the report still shows repo-relative names. Repeat it for several
+folders, and use `*` for any part of the path (`--path 'packages/*/src'`). That gives each package in a
+monorepo its own score and its own `--max-score`.
 
 Exit codes: `0` done, `1` score above `--max-score`, `2` usage, git error, or a broken `.slopcheckrc.json`.
 

@@ -636,3 +636,28 @@ test('.pre-commit-hooks.yaml defines a commit-msg hook whose entry works with ar
   assert.equal(result.code, 1);
   assert.match(result.stdout, /buzzword/);
 });
+
+test('--path keeps only the files under that folder', (t) => {
+  const repo = makeRepo(t);
+  const dir = join(repo, 'packages/api');
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two packages'], { cwd: repo });
+
+  const all = JSON.parse(run(repo, ['--all', '--json']).stdout);
+  assert.deepEqual([...new Set(all.findings.map((finding) => finding.file))].sort(), ['packages/api/a.js', 'packages/web/b.js']);
+
+  const scoped = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/api']).stdout);
+  assert.deepEqual([...new Set(scoped.findings.map((finding) => finding.file))], ['packages/api/a.js']);
+
+  // Paths are read from the folder the command runs in, and reported repo-relative.
+  const fromPackage = JSON.parse(run(dir, ['--all', '--json', '--path', '.']).stdout);
+  assert.deepEqual([...new Set(fromPackage.findings.map((finding) => finding.file))], ['packages/api/a.js']);
+
+  const pattern = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/b.js']).stdout);
+  assert.deepEqual([...new Set(pattern.findings.map((finding) => finding.file))], ['packages/web/b.js']);
+
+  assert.equal(spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' }).stdout.includes('--path <path>'), true);});
