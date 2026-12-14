@@ -72,12 +72,16 @@ function runCommitMessageCheck(options) {
 // repo-relative names the report shows. A `*` stands for any part of the rest of the path.
 function globToRegExp(pattern) {
   const escaped = pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
-  return new RegExp(`^${escaped}$`);
+  // A `*` also stands for the folders below the one it matched: `packages/*/src` covers
+  // `packages/api/src/a.js`, not only a file named `src`.
+  return new RegExp(`^${escaped}(/.*)?$`);
 }
 
 export function makePathFilter(root, cwd, paths = []) {
   const patterns = paths.map((value) => relative(root, resolve(cwd, value)).split(sep).join('/'));
   if (patterns.length === 0) return () => true;
+  // `--path .` at the repository root gives an empty pattern, and it names the whole tree.
+  if (patterns.includes('')) return () => true;
   return (path) => patterns.some((pattern) => {
     if (path === pattern || path.startsWith(`${pattern}/`)) return true;
     return pattern.includes('*') && globToRegExp(pattern).test(path);
