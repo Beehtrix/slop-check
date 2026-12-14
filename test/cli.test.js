@@ -671,4 +671,15 @@ test('--fail-on stays quiet when no finding reaches the level', (t) => {
 test('--fail-on rejects an unknown level', () => {
   const { code, stderr } = run(tmpdir(), ['--fail-on', 'severe']);
   assert.equal(code, 2);
-  assert.match(stderr, /high, medium or low/);});
+  assert.match(stderr, /high, medium or low/);
+});
+
+test('--fail-on rejects a key inherited from Object.prototype', () => {
+  // `constructor` and `__proto__` are inherited keys, not levels: they used to be
+  // accepted, and the comparison against them always passed (codex P2 on #200).
+  for (const level of ['constructor', '__proto__', 'toString']) {
+    const { code, stderr } = run(tmpdir(), ['--fail-on', level]);
+    assert.equal(code, 2, `--fail-on ${level} must be a usage error`);
+    assert.match(stderr, /high, medium or low/);
+  }
+});

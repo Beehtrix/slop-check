@@ -163,6 +163,15 @@ function parseCliArgs(argv) {
     throw new SlopCheckError('use --commit-msg only once');
   }
 
+  let parsed;
+  try {
+    parsed = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
+  } catch (error) {
+    throw new SlopCheckError(`${error.message}. Run slop-check --help.`);
+  }
+  return { flags: parsed.values, positionals: parsed.positionals, inlineCommitMsg };
+}
+
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3 };
 
 function parseFailOn(value) {
@@ -170,7 +179,9 @@ function parseFailOn(value) {
     return null;
   }
   const level = value.trim().toLowerCase();
-  if (!(level in SEVERITY_RANK)) {
+  // `in` also finds inherited keys, so `--fail-on constructor` used a function as the
+  // threshold and the run always passed (codex P2 on #200).
+  if (!Object.hasOwn(SEVERITY_RANK, level)) {
     throw new SlopCheckError('--fail-on must be high, medium or low');
   }
   return level;
@@ -186,15 +197,6 @@ function worstSeverity(findings) {
     }
   }
   return worst;
-}
-
-function main() {  let parsed;
-  try {
-    parsed = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
-  } catch (error) {
-    throw new SlopCheckError(`${error.message}. Run slop-check --help.`);
-  }
-  return { flags: parsed.values, positionals: parsed.positionals, inlineCommitMsg };
 }
 
 function main() {
