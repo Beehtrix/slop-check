@@ -166,6 +166,11 @@ const NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
 // (`Array.of<string>(...)`), not an element (codex P2 on #184).
 const IDENTIFIER_CHAR = /[\w$]/;
 
+// Characters that cannot appear in a tag's attribute list outside braces or a
+// string. Their presence in a tag body makes it a comparison or a ternary
+// (`a <b && b > 0`), not an element (codex P2 on #184).
+const NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%']);
+
 // Reads a tag that starts at `open`, such as `<p>`, `<br />` or `</p>`. A `>` of an
 // operator, a comparison, or a type argument closes no tag, so that case is null.
 function readJsxTag(text, open) {
@@ -177,12 +182,39 @@ function readJsxTag(text, open) {
     return null;
   }
   const close = text.indexOf('>', open + 1);
-  if (close === -1 || NOT_A_TAG_CLOSER.has(text[close - 1])) {
+  if (close === -1 || NOT_A_TAG_CLOSER.has(text[close - 1]) || isOperatorBody(text, open + 1, close)) {
     return null;
   }
-  // A closing tag (`</p>`) or a self-closing one (`<br />`) ends the element,
-  // so what follows is JavaScript again (codex P2 on #184).
-  return { end: close, closes: next === '/' || text[close - 1] === '/' };
+  return {
+    end: close,
+    closing: next === '/',
+    selfClosing: text[close - 1] === '/',
+  };
+}
+
+// Whether the body of a supposed tag holds an operator. A brace expression and a
+// quoted attribute value may hold any of them, so both are skipped.
+function isOperatorBody(text, from, to) {
+  let quote = null;
+  for (let i = from; i < to; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (QUOTES.includes(char)) {
+      quote = char;
+    } else if (char === '{') {
+      i = skipJsxExpression(text, i) - 1;
+    } else if (NOT_IN_A_TAG_BODY.has(char)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // The index after the `}` that closes the expression opened at `open`, where
@@ -219,7 +251,9 @@ function skipJsxExpression(text, open) {
 // The walk also tells a text quote from a string opener, so an apostrophe in JSX text
 // does not open a string that eats the rest of the line (codex P2 on #184).
 function isJsxText(text, index) {
-  let mode = 'code';
+  // Each open element is one entry, so closing a child returns to its parent's
+  // text instead of ending it (codex P2 on #184).
+  const open = [];
   let quote = null;
 
   for (let i = 0; i < index; i += 1) {
@@ -234,7 +268,7 @@ function isJsxText(text, index) {
       continue;
     }
 
-    if (mode === 'text') {
+    if (open.length > 0) {
       if (char === '{') {
         i = skipJsxExpression(text, i) - 1;
         continue;
@@ -242,9 +276,15 @@ function isJsxText(text, index) {
       if (char === '<') {
         const tag = readJsxTag(text, i);
         if (tag) {
+          // A position inside a tag is not text, even for a child element.
+          if (index <= tag.end) {
+            return false;
+          }
           i = tag.end;
-          if (tag.closes) {
-            mode = 'code';
+          if (tag.closing) {
+            open.pop();
+          } else if (!tag.selfClosing) {
+            open.push(true);
           }
         }
       }
@@ -256,18 +296,22 @@ function isJsxText(text, index) {
     } else if (char === '<') {
       const tag = readJsxTag(text, i);
       if (tag) {
+        if (index <= tag.end) {
+          return false;
+        }
         i = tag.end;
-        if (!tag.closes) {
-          mode = 'text';
+        if (!tag.closing && !tag.selfClosing) {
+          open.push(true);
         }
       }
     }
   }
 
-  return mode === 'text';
+  return open.length > 0;
 }
 
-function findInlineMarker(text, marker, extension, state) {  let quote = state?.quote ?? null;
+function findInlineMarker(text, marker, extension, state, code) {
+  let quote = state?.quote ?? null;
   // Each open ${...} expression has its own brace depth; a nested template
   // can start another expression before the outer one ends.
   const interpolation = state?.interpolation;

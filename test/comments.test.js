@@ -288,6 +288,30 @@ test('an apostrophe in JSX text opens no string', () => {
   assert.equal(getComment("const A = <p>Use `it's` here</p>; // Let me check", 'slash', 'jsx'), 'Let me check');
 });
 
+test('a position inside a tag is not JSX text', () => {
+  // The attribute holds a backtick; a position inside the opening tag must not
+  // read as text, or the next template literal is taken for plain text and its
+  // comment is dropped (codex P2 on #184).
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = <p title="`">x</p>;', 'slash', 'tsx', state), null);
+  assert.equal(getComment('const t = ` // Let me check`;', 'slash', 'tsx', state), null);
+});
+
+test('a comparison is not an opening tag', () => {
+  // `a <b && b > 0` is code: the `&&` makes the body no attribute list, so the
+  // trailing comment is a real comment (codex P2 on #184).
+  assert.equal(getComment('const ok = a <b && b > 0; // Let me check', 'slash', 'jsx'), 'Let me check');
+});
+
+test('a closed child keeps its parent text', () => {
+  // `<br />` ends the child, not the parent, so the apostrophe after it is text
+  // and the comment after `</p>` is real (codex P2 on #184).
+  assert.equal(
+    getComment("const A = <p>Use <br />it's fine</p>; // Let me check", 'slash', 'jsx'),
+    'Let me check',
+  );
+});
+
 test('a completed element leaves JavaScript, not text', () => {
   // After `/>` or `</span>` the element is closed, so the template literal is
   // code and its contents are not a comment (codex P2 on #184).
