@@ -644,6 +644,24 @@ test('--fail-on exits 1 on a high finding under any score limit', (t) => {
   assert.match(stderr, /high finding is at or above --fail-on high/);
 });
 
+test('--fail-on under a score limit does not report a score-limit failure', (t) => {
+  // Before this, a --fail-on hit under a high --max-score printed "Score 25 is
+  // above the limit of 100.": the text report read `passed === false` as a score
+  // failure, and --fail-on makes it false too.
+  const dir = makeDirtyBranch(t);
+  const { code, stdout, stderr } = run(dir, ['--max-score', '100', '--fail-on', 'high']);
+  assert.equal(code, 1);
+  assert.match(stderr, /high finding is at or above --fail-on high/);
+  assert.doesNotMatch(stdout, /is above the limit of 100/);
+});
+
+test('a score over the limit still says so', (t) => {
+  const dir = makeDirtyBranch(t);
+  const { code, stdout } = run(dir, ['--max-score', '1']);
+  assert.equal(code, 1);
+  assert.match(stdout, /is above the limit of 1/);
+});
+
 test('--fail-on stays quiet when no finding reaches the level', (t) => {
   const dir = makeDirtyBranch(t);
   assert.equal(run(dir, ['--fail-on', 'low', '--json']).code, 1);

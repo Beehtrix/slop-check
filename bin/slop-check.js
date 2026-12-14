@@ -291,7 +291,8 @@ function main() {
   const failOn = flagFailOn === null ? config.failOn : flagFailOn;
   const worst = worstSeverity(result.findings);
   const failOnHit = failOn !== null && worst !== null && SEVERITY_RANK[worst] >= SEVERITY_RANK[failOn];
-  const passed = (maxScore === null || result.score <= maxScore) && !failOnHit;
+  const scoreLimitHit = maxScore !== null && result.score > maxScore;
+  const passed = !scoreLimitHit && !failOnHit;
   if (failOnHit) {
     process.stderr.write(`slop-check: a ${worst} finding is at or above --fail-on ${failOn}\n`);
   }
@@ -302,7 +303,7 @@ function main() {
     process.stdout.write(`${badgeMarkdown(result.score, result.color)}\n`);
   } else {
     const color = Boolean(process.stdout.isTTY) && !flags['no-color'] && !process.env.NO_COLOR;
-    process.stdout.write(formatText(result, { color, maxScore, passed }));
+    process.stdout.write(formatText(result, { color, maxScore, passed, scoreLimitHit }));
   }
 
   return passed ? 0 : 1;
