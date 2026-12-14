@@ -584,6 +584,26 @@ describe('placeholder-test', () => {
     assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass');
   });
 
+  test('does not stall on a test name full of escapes (#186)', () => {
+    // Two alternatives in the name group could each eat a backslash, so a long
+    // escaped name backtracked exponentially before the fix (codex P1).
+    const name = `${'\\\\'.repeat(72)}`;
+    const line = `it('${name}', () => { go(); });`;
+    const start = performance.now();
+    ruleIds('test/cart.test.js', [line]);
+    assert.ok(performance.now() - start < 1000, `took ${performance.now() - start} ms`);
+  });
+
+  test('ignores a placeholder inside a fixture string or a trailing comment (#186)', () => {
+    assertClean('placeholder-test', 'test/cart.test.js', "const input = 'expect(true).toBe(true)';");
+    assertClean(
+      'placeholder-test',
+      'test/cart.test.js',
+      'expect(result).toBe(true); // unlike expect(true).toBe(true)',
+    );
+    assertClean('placeholder-test', 'test/cart.test.js', 'const doc = "it(\'x\', () => {})";');
+  });
+
   test('stays quiet on a real assertion, a todo and a plain file (#186)', () => {
     assertClean('placeholder-test', 'test/cart.test.js', "expect(result).toBe(true);");
     assertClean('placeholder-test', 'test/test_cart.py', 'assert result');

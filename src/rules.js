@@ -13,11 +13,16 @@ const JAVASCRIPT_EXTENSIONS = ['js', 'jsx', 'mjs', 'cjs', ...TYPESCRIPT_EXTENSIO
 // A test that cannot fail tests nothing (#186). The assertions name the literal
 // `true`; `expect(result).toBe(true)` and `assert result` compare a real value
 // and stay clean, and `it.todo` is Jest's own way to list a planned test.
-const PLACEHOLDER_TEST_CALLS = [
+// A quoted name may hold escapes, but the two alternatives must not both eat a
+// backslash or a long escaped name backtracks exponentially (codex P1 on #199).
+const PLACEHOLDER_TEST_ASSERTIONS = [
   /\b(?:expect|assert)\s*\(\s*true\s*\)\.(?:toBe|toEqual|toBeTruthy)\s*\(\s*true?\s*\)/,
   /\bexpect\s*\(\s*true\s*\)\.toBeTruthy\s*\(\s*\)/,
-  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1).)*\1\s*,\s*(?:async\s*)?\(\s*\)\s*=>\s*\{\s*\}\s*,?\s*\)/,
-  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1).)*\1\s*,\s*(?:async\s*)?function\s*\(\s*\)\s*\{\s*\}\s*,?\s*\)/,
+];
+
+const PLACEHOLDER_TEST_CALLS = [
+  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1)[^\\])*\1\s*,\s*(?:async\s*)?\(\s*\)\s*=>\s*\{\s*\}\s*,?\s*\)/,
+  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1)[^\\])*\1\s*,\s*(?:async\s*)?function\s*\(\s*\)\s*\{\s*\}\s*,?\s*\)/,
 ];
 
 // Python: a body that is only `assert True`, or a one-line test that only
@@ -262,6 +267,27 @@ function codeBeforeComment(text, marker) {
   const blanked = text.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, (literal) => literal[0].repeat(literal.length));
   const index = blanked.indexOf(marker);
   return index === -1 ? text : text.slice(0, index);
+}
+
+// True when `index` sits inside a quoted literal on this line, so a match there is
+// a fixture string and not a call (codex P2 on #199).
+function isInsideString(text, index) {
+  let quote = null;
+
+  for (let i = 0; i < index; i += 1) {
+    const char = text[i];
+
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+    } else if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+    }
+  }
+  return quote !== null;
 }
 
 function isHistoryComment(comment) {
@@ -611,7 +637,16 @@ export const RULES = [
       if (ctx.file.extension === 'py') {
         return matchesAny(ctx.text, PLACEHOLDER_TEST_LINES);
       }
-      return matchesAny(ctx.text, PLACEHOLDER_TEST_CALLS);
+      // A fixture string or a trailing comment can hold the same text, and neither
+      // is a test that cannot fail (codex P2 on #199).
+      const code = codeBeforeComment(ctx.text, '//');
+      if (matchesAny(withoutStrings(code), PLACEHOLDER_TEST_ASSERTIONS)) {
+        return true;
+      }
+      return PLACEHOLDER_TEST_CALLS.some((pattern) => {
+        const match = pattern.exec(code);
+        return match !== null && !isInsideString(code, match.index);
+      });
     },
   },
   {
