@@ -231,6 +231,13 @@ export function readCommitMessage(filePath, label = filePath, commentPrefix = '#
   return stripCommitComments(raw, commentPrefix);
 }
 
+// The paths a commit changed, so a `--path` filter can leave out a commit that touches
+// nothing it selects (codex P2 on #176).
+export function getCommitFiles(cwd, sha) {
+  return git(['show', '--no-commit-id', '--name-only', '--format=', sha], cwd)
+    .split('\n')
+    .filter(Boolean);}
+
 function isBinary(buffer) {
   return buffer.subarray(0, 8000).includes(0);
 }

@@ -7,7 +7,7 @@ import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
-import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommits, getDiffText, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
+import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommitFiles, getCommits, getDiffText, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
 import { getExtension, getLanguage, getRuleExtension } from './languages.js';
 import { scoreFindings } from './score.js';
 
@@ -69,12 +69,60 @@ function runCommitMessageCheck(options) {
 }
 
 // `--path` values are read from the folder the command runs in, then compared with the
-// repo-relative names the report shows. A `*` stands for any part of the rest of the path.
-function globToRegExp(pattern) {
-  const escaped = pattern.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
-  // A `*` also stands for the folders below the one it matched: `packages/*/src` covers
-  // `packages/api/src/a.js`, not only a file named `src`.
-  return new RegExp(`^${escaped}(/.*)?$`);
+// repo-relative names the report shows. A `*` stands for any run of characters.
+//
+// A regular expression with one `.*` per `*` backtracks exponentially on a long
+// nonmatching path, and `inPaths` runs before every other filter, so a short path could
+// stall the whole scan. The star is matched with the usual linear two-pointer scan
+// instead (codex P2 on #176).
+function wildcardMatch(pattern, path) {
+  let p = 0;
+  let s = 0;
+  let star = -1;
+  let mark = 0;
+
+  while (s < path.length) {
+    if (p < pattern.length && pattern[p] === path[s]) {
+      p += 1;
+      s += 1;
+    } else if (p < pattern.length && pattern[p] === '*') {
+      star = p;
+      mark = s;
+      p += 1;
+    } else if (star !== -1) {
+      mark += 1;
+      s = mark;
+      p = star + 1;
+    } else {
+      return false;
+    }
+  }
+
+  while (p < pattern.length && pattern[p] === '*') {
+    p += 1;
+  }
+
+  return p === pattern.length;
+}
+
+// A matched folder covers everything below it, so each ancestor of the path is tried
+// too: `packages/*/src` selects `packages/api/src/a.js`, not only a file named `src`.
+function patternSelects(pattern, path) {
+  if (!pattern.includes('*')) {
+    return path === pattern || path.startsWith(`${pattern}/`);
+  }
+
+  let candidate = path;
+  for (;;) {
+    if (wildcardMatch(pattern, candidate)) {
+      return true;
+    }
+    const cut = candidate.lastIndexOf('/');
+    if (cut <= 0) {
+      return false;
+    }
+    candidate = candidate.slice(0, cut);
+  }
 }
 
 export function makePathFilter(root, cwd, paths = []) {
@@ -82,11 +130,8 @@ export function makePathFilter(root, cwd, paths = []) {
   if (patterns.length === 0) return () => true;
   // `--path .` at the repository root gives an empty pattern, and it names the whole tree.
   if (patterns.includes('')) return () => true;
-  return (path) => patterns.some((pattern) => {
-    if (path === pattern || path.startsWith(`${pattern}/`)) return true;
-    return pattern.includes('*') && globToRegExp(pattern).test(path);
-  });}
-
+  return (path) => patterns.some((pattern) => patternSelects(pattern, path));
+}
 export function runCheck(options) {
   if (options.mode === 'commit-msg') {
     return runCommitMessageCheck(options);
@@ -147,7 +192,13 @@ export function runCheck(options) {
     const fileEnabled = hasOverrides ? enabledRules(config, file.path) : enabled;
     findings.push(...checkFile({ ...file, sourceLines }, fileEnabled));
   }
+  // A commit outside the selected paths is not this package's business: its message is
+  // scored only when it touched a selected file (codex P2 on #176).
+  const hasPaths = (options.paths || []).length > 0;
   for (const commit of commits) {
+    if (hasPaths && !getCommitFiles(root, commit.sha).some(inPaths)) {
+      continue;
+    }
     findings.push(...checkCommit(commit, enabled));
   }
 
