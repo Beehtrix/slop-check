@@ -259,6 +259,35 @@ test('a JSX text pair does not eat the next template literal', () => {
   assert.equal(getComment('// inside`; // keep me', 'slash', 'jsx', state), 'keep me');
 });
 
+test('a TypeScript type argument is not a JSX tag', () => {
+  // `<string>` follows an identifier, so the backtick opens a template literal
+  // and its contents are not a comment (codex P2 on #184).
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const xs = Array.of<string>(` // Let me check`);', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, null);
+});
+
+test('a comment marker inside JSX text is text too', () => {
+  // The backticks are text, so the marker between them is text as well
+  // (codex P2 on #184).
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = <p>Example: `const x = 1; // Let me check`</p>;', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, null);
+});
+
+test('a completed element leaves JavaScript, not text', () => {
+  // After `/>` or `</span>` the element is closed, so the template literal is
+  // code and its contents are not a comment (codex P2 on #184).
+  for (const line of [
+    'const xs = [<span />, ` // Let me check`];',
+    'const xs = [<span>hi</span>, ` // Let me check`];',
+  ]) {
+    const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+    assert.equal(getComment(line, 'slash', 'tsx', state), null, line);
+    assert.equal(state.quote, null, line);
+  }
+});
+
 test('a template literal in code still carries to the next line', () => {
   const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
   assert.equal(getComment('const text = `a ${b} c', 'slash', 'tsx', state), null);

@@ -162,11 +162,19 @@ function isShift(text, index, extension) {
 // `>`, so `a < b` is a comparison (codex P2 on #184).
 const JSX_TAG_START = /[A-Za-z/>]/;
 const NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
+// An identifier right before `<` makes it a TypeScript type argument
+// (`Array.of<string>(...)`), not an element (codex P2 on #184).
+const IDENTIFIER_CHAR = /[\w$]/;
 
 function isJsxText(text, index) {
   let open = text.lastIndexOf('<', index - 1);
 
-  while (open !== -1 && !JSX_TAG_START.test(text[open + 1] ?? '')) {
+  while (open !== -1) {
+    const name = text[open + 1] ?? '';
+    const afterIdentifier = open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
+    if (JSX_TAG_START.test(name) && !afterIdentifier) {
+      break;
+    }
     open = open === 0 ? -1 : text.lastIndexOf('<', open - 1);
   }
   if (open === -1) {
@@ -177,6 +185,11 @@ function isJsxText(text, index) {
     return false;
   }
   if (NOT_A_TAG_CLOSER.has(text[close - 1])) {
+    return false;
+  }
+  // A closing tag (`</p>`) or a self-closing one (`<br />`) ends the element,
+  // so what follows is JavaScript again (codex P2 on #184).
+  if (text[open + 1] === '/' || text[close - 1] === '/') {
     return false;
   }
   // A `{` after the tag opens JavaScript inside the element, where a backtick is a
@@ -285,6 +298,12 @@ function findInlineMarker(text, marker, extension, state) {  let quote = state?.
 
     const startsHere = text.startsWith(marker, i);
     const afterSpace = i === 0 || text[i - 1] === ' ' || text[i - 1] === '\t';
+
+    // A marker inside recognized JSX text is a character the page shows, not a
+    // comment, even when it sits between a pair of backticks (codex P2 on #184).
+    if (startsHere && JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
+      continue;
+    }
 
     // In shell, # inside a word (including $#) is not a comment marker.
     const shellWord = HEREDOC_EXTENSIONS.has(extension) && extension !== 'rb'
