@@ -166,43 +166,105 @@ const NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
 // (`Array.of<string>(...)`), not an element (codex P2 on #184).
 const IDENTIFIER_CHAR = /[\w$]/;
 
-function isJsxText(text, index) {
-  let open = text.lastIndexOf('<', index - 1);
-
-  while (open !== -1) {
-    const name = text[open + 1] ?? '';
-    const afterIdentifier = open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
-    if (JSX_TAG_START.test(name) && !afterIdentifier) {
-      break;
-    }
-    open = open === 0 ? -1 : text.lastIndexOf('<', open - 1);
-  }
-  if (open === -1) {
-    return false;
+// Reads a tag that starts at `open`, such as `<p>`, `<br />` or `</p>`. A `>` of an
+// operator, a comparison, or a type argument closes no tag, so that case is null.
+function readJsxTag(text, open) {
+  const next = text[open + 1] ?? '';
+  // Only an opening tag can be a type argument (`Array.of<string>`); a closing one
+  // always ends an element, even right after a word (codex P2 on #184).
+  const afterIdentifier = next !== '/' && open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
+  if (!JSX_TAG_START.test(next) || afterIdentifier) {
+    return null;
   }
   const close = text.indexOf('>', open + 1);
-  if (close === -1 || close > index) {
-    return false;
-  }
-  if (NOT_A_TAG_CLOSER.has(text[close - 1])) {
-    return false;
+  if (close === -1 || NOT_A_TAG_CLOSER.has(text[close - 1])) {
+    return null;
   }
   // A closing tag (`</p>`) or a self-closing one (`<br />`) ends the element,
   // so what follows is JavaScript again (codex P2 on #184).
-  if (text[open + 1] === '/' || text[close - 1] === '/') {
-    return false;
-  }
-  // A `{` after the tag opens JavaScript inside the element, where a backtick is a
-  // template delimiter again (codex P2 on #184).
-  let braces = 0;
-  for (let i = close + 1; i < index; i += 1) {
-    if (text[i] === '{') {
-      braces += 1;
-    } else if (text[i] === '}') {
-      braces -= 1;
+  return { end: close, closes: next === '/' || text[close - 1] === '/' };
+}
+
+// The index after the `}` that closes the expression opened at `open`, where
+// braces and quotes nest (codex P2 on #184).
+function skipJsxExpression(text, open) {
+  let depth = 0;
+  let quote = null;
+  for (let i = open; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (QUOTES.includes(char)) {
+      quote = char;
+    } else if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return i + 1;
+      }
     }
   }
-  return braces <= 0;
+  return text.length;
+}
+
+// Walks the line from its start so a `<` inside a JavaScript string is not read as
+// a tag: `const tag = "<span>"; // Let me check` keeps its comment (codex P2 on #184).
+// The walk also tells a text quote from a string opener, so an apostrophe in JSX text
+// does not open a string that eats the rest of the line (codex P2 on #184).
+function isJsxText(text, index) {
+  let mode = 'code';
+  let quote = null;
+
+  for (let i = 0; i < index; i += 1) {
+    const char = text[i];
+
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+
+    if (mode === 'text') {
+      if (char === '{') {
+        i = skipJsxExpression(text, i) - 1;
+        continue;
+      }
+      if (char === '<') {
+        const tag = readJsxTag(text, i);
+        if (tag) {
+          i = tag.end;
+          if (tag.closes) {
+            mode = 'code';
+          }
+        }
+      }
+      continue;
+    }
+
+    if (QUOTES.includes(char)) {
+      quote = char;
+    } else if (char === '<') {
+      const tag = readJsxTag(text, i);
+      if (tag) {
+        i = tag.end;
+        if (!tag.closes) {
+          mode = 'text';
+        }
+      }
+    }
+  }
+
+  return mode === 'text';
 }
 
 function findInlineMarker(text, marker, extension, state) {  let quote = state?.quote ?? null;
@@ -268,20 +330,18 @@ function findInlineMarker(text, marker, extension, state) {  let quote = state?.
       // so it must not hide the comments on the lines below it (#181). A text node
       // that spills onto the next line has no tag on that line to prove it, so the
       // skipped backtick is remembered until its partner is skipped too.
-      if (char === '`' && JSX_EXTENSIONS.has(extension)) {
-        if (isJsxText(text, i)) {
-          if (state) {
-            // A pair on one line completes in the text node and must not stay
-            // pending, or it would eat the next template literal in code
-            // (codex P2 on #184).
-            state.jsxBacktick = !state.jsxBacktick;
-          }
-          continue;
+      if (JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
+        if (state && char === '`') {
+          // A pair on one line completes in the text node and must not stay
+          // pending, or it would eat the next template literal in code
+          // (codex P2 on #184).
+          state.jsxBacktick = !state.jsxBacktick;
         }
-        if (state?.jsxBacktick) {
-          state.jsxBacktick = false;
-          continue;
-        }
+        continue;
+      }
+      if (char === '`' && state?.jsxBacktick) {
+        state.jsxBacktick = false;
+        continue;
       }
       const triple = char.repeat(3);
       if (state && extension === 'py' && char !== '`' && text.startsWith(triple, i)) {

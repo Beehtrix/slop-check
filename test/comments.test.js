@@ -275,6 +275,19 @@ test('a comment marker inside JSX text is text too', () => {
   assert.equal(state.quote, null);
 });
 
+test('a tag inside a JavaScript string is not JSX text', () => {
+  // The `<span>` sits in a string, so the comment after it is a real comment
+  // (codex P2 on #184).
+  assert.equal(getComment('const tag = "<span>"; // Let me check', 'slash', 'jsx'), 'Let me check');
+});
+
+test('an apostrophe in JSX text opens no string', () => {
+  // The apostrophe and the backticks are text, so the comment after the closing
+  // tag is a real comment (codex P2 on #184).
+  assert.equal(getComment("const el = <p>it's fine</p>; // Let me check", 'slash', 'jsx'), 'Let me check');
+  assert.equal(getComment("const A = <p>Use `it's` here</p>; // Let me check", 'slash', 'jsx'), 'Let me check');
+});
+
 test('a completed element leaves JavaScript, not text', () => {
   // After `/>` or `</span>` the element is closed, so the template literal is
   // code and its contents are not a comment (codex P2 on #184).
