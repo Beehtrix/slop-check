@@ -660,4 +660,34 @@ test('--path keeps only the files under that folder', (t) => {
   const pattern = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/b.js']).stdout);
   assert.deepEqual([...new Set(pattern.findings.map((finding) => finding.file))], ['packages/web/b.js']);
 
-  assert.equal(spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' }).stdout.includes('--path <path>'), true);});
+  assert.equal(spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' }).stdout.includes('--path <path>'), true);
+});
+
+test('--path . at the repository root keeps every file', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'top.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two files'], { cwd: repo });
+
+  const all = JSON.parse(run(repo, ['--all', '--json']).stdout);
+  const root = JSON.parse(run(repo, ['--all', '--json', '--path', '.']).stdout);
+  assert.deepEqual(
+    [...new Set(root.findings.map((finding) => finding.file))].sort(),
+    [...new Set(all.findings.map((finding) => finding.file))].sort(),
+  );
+});
+
+test('--path with a wildcard folder keeps the files below it', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/src/a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two packages'], { cwd: repo });
+
+  const scoped = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/src']).stdout);
+  assert.deepEqual([...new Set(scoped.findings.map((finding) => finding.file))], ['packages/api/src/a.js']);
+});
