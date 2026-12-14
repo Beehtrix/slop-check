@@ -328,12 +328,19 @@ it.
 
 An agent that feeds hook failures back to the model wants exit code 2 for a
 blocked turn, and a plain exit 1 for a run you want to see but not block. A
-three-line wrapper gives it both, and works for any agent that reads hooks as
+short wrapper gives it both, and works for any agent that reads hooks as
 commands with an exit code:
 
 ```sh
 #!/bin/sh
 # check the turn, then decide whether it blocks
+input=$(cat)
+# Refuse once per turn. Claude Code marks the turn it started from this hook's
+# own refusal with "stop_hook_active": true; blocking that one too would keep the
+# model going over a finding it cannot fix.
+case "$input" in
+  *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;;
+esac
 out=$(npx --yes @tisankan/slop-check --max-score 30 2>&1)
 rc=$?
 [ -n "$out" ] && printf '%s\n' "$out" >&2
@@ -343,7 +350,9 @@ exit 2
 
 Save it as `scripts/slop-check-turn.sh`, `chmod +x` it, and point the agent's
 hook at it. With the wrapper, a turn that leaves slop behind is refused once,
-and the model reads the findings in the same session.
+the model reads the findings in the same session, and a continuation the hook
+itself started is allowed to end. The `case` reads the flag from the hook's JSON
+on stdin without a parser, so it is a string test, not a JSON one.
 
 ## All options
 
