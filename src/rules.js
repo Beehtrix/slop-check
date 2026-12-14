@@ -16,7 +16,9 @@ const JAVASCRIPT_EXTENSIONS = ['js', 'jsx', 'mjs', 'cjs', ...TYPESCRIPT_EXTENSIO
 // A quoted name may hold escapes, but the two alternatives must not both eat a
 // backslash or a long escaped name backtracks exponentially (codex P1 on #199).
 const PLACEHOLDER_TEST_ASSERTIONS = [
-  /\b(?:expect|assert)\s*\(\s*true\s*\)\.(?:toBe|toEqual|toBeTruthy)\s*\(\s*true?\s*\)/,
+  // The matcher argument has to be the whole `true` literal: `true?` also matched a
+  // variable named `tru`, which can be false (codex P2 on #199).
+  /\b(?:expect|assert)\s*\(\s*true\s*\)\.(?:toBe|toEqual|toBeTruthy)\s*\(\s*true\s*\)/,
   /\bexpect\s*\(\s*true\s*\)\.toBeTruthy\s*\(\s*\)/,
 ];
 
@@ -635,7 +637,9 @@ export const RULES = [
         return false;
       }
       if (ctx.file.extension === 'py') {
-        return matchesAny(ctx.text, PLACEHOLDER_TEST_LINES);
+        // A trailing `# smoke test` annotation must not hide the placeholder
+        // (codex P2 on #199).
+        return matchesAny(codeBeforeComment(ctx.text, '#'), PLACEHOLDER_TEST_LINES);
       }
       // A fixture string or a trailing comment can hold the same text, and neither
       // is a test that cannot fail (codex P2 on #199).

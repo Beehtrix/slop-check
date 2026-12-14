@@ -582,6 +582,9 @@ describe('placeholder-test', () => {
     assertFlags('placeholder-test', 'test/cart.test.js', "test('adds', async () => {})");
     assertFlags('placeholder-test', 'test/test_cart.py', '    assert True');
     assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass');
+    // A trailing Python comment is an annotation, not a second statement (codex P2 on #199).
+    assertFlags('placeholder-test', 'test/test_cart.py', '    assert True  # smoke test');
+    assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass  # pending');
   });
 
   test('does not stall on a test name full of escapes (#186)', () => {
@@ -606,6 +609,10 @@ describe('placeholder-test', () => {
 
   test('stays quiet on a real assertion, a todo and a plain file (#186)', () => {
     assertClean('placeholder-test', 'test/cart.test.js', "expect(result).toBe(true);");
+    // `true?` used to accept a variable named `tru`, whose value can be false
+    // (codex P2 on #199).
+    assertClean('placeholder-test', 'test/cart.test.js', 'expect(true).toBe(tru);');
+    assertClean('placeholder-test', 'test/cart.test.js', 'expect(true).toEqual(truthy);');
     assertClean('placeholder-test', 'test/test_cart.py', 'assert result');
     assertClean('placeholder-test', 'test/cart.test.js', "it.todo('removes an item');");
     assertClean('placeholder-test', 'src/cart.py', 'assert True');
