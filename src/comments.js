@@ -157,11 +157,26 @@ function isShift(text, index, extension) {
 }
 
 // Between the `>` that closes a tag and the next `<` is JSX text, where quotes and
-// backticks are shown, not parsed (#181).
+// backticks are shown, not parsed (#181). A `>` that belongs to an operator (`=>`,
+// `>=`, `>>`, `->`) closes no tag, and a `<` starts one only before a name, `/` or
+// `>`, so `a < b` is a comparison (codex P2 on #184).
+const JSX_TAG_START = /[A-Za-z/>]/;
+const NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
+
 function isJsxText(text, index) {
-  const open = text.lastIndexOf('<', index - 1);
-  const close = text.lastIndexOf('>', index - 1);
-  return close !== -1 && close > open;
+  let open = text.lastIndexOf('<', index - 1);
+
+  while (open !== -1 && !JSX_TAG_START.test(text[open + 1] ?? '')) {
+    open = open === 0 ? -1 : text.lastIndexOf('<', open - 1);
+  }
+  if (open === -1) {
+    return false;
+  }
+  const close = text.indexOf('>', open + 1);
+  if (close === -1 || close > index) {
+    return false;
+  }
+  return !NOT_A_TAG_CLOSER.has(text[close - 1]);
 }
 
 function findInlineMarker(text, marker, extension, state) {  let quote = state?.quote ?? null;
@@ -224,9 +239,20 @@ function findInlineMarker(text, marker, extension, state) {  let quote = state?.
         continue;
       }
       // In JSX text a backtick is a character the page shows, not a string opener,
-      // so it must not hide the comments on the lines below it (#181).
-      if (char === '`' && JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
-        continue;
+      // so it must not hide the comments on the lines below it (#181). A text node
+      // that spills onto the next line has no tag on that line to prove it, so the
+      // skipped backtick is remembered until its partner is skipped too.
+      if (char === '`' && JSX_EXTENSIONS.has(extension)) {
+        if (isJsxText(text, i)) {
+          if (state) {
+            state.jsxBacktick = true;
+          }
+          continue;
+        }
+        if (state?.jsxBacktick) {
+          state.jsxBacktick = false;
+          continue;
+        }
       }
       const triple = char.repeat(3);
       if (state && extension === 'py' && char !== '`' && text.startsWith(triple, i)) {
@@ -234,6 +260,9 @@ function findInlineMarker(text, marker, extension, state) {  let quote = state?.
         i += 2;
       } else {
         quote = char;
+        if (state) {
+          state.jsxBacktick = false;
+        }
       }
       continue;
     }

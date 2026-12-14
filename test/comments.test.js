@@ -224,6 +224,22 @@ test('a backtick in JSX text does not hide comments in a .tsx file either', () =
   assert.equal(getComment('const b = 2; // let me check this', 'slash', 'tsx', state), 'let me check this');
 });
 
+test("an arrow function's > does not make a template literal JSX text", () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  getComment('const f = () => `first', 'slash', 'tsx', state);
+  assert.equal(state.quote, '`', 'the template literal after => must open');
+  assert.equal(getComment('second`; // keep me', 'slash', 'tsx', state), 'keep me');
+});
+
+test('a backtick in JSX text pairs across lines', () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = () => <p>Press the ` key', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, null);
+  assert.equal(getComment('and the ` key again</p>;', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, null, 'the paired backtick must not open a string');
+  assert.equal(getComment('const b = 2; // let me check this', 'slash', 'tsx', state), 'let me check this');
+});
+
 test('a template literal in code still carries to the next line', () => {
   const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
   assert.equal(getComment('const text = `a ${b} c', 'slash', 'tsx', state), null);
