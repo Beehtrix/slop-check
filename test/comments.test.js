@@ -240,6 +240,25 @@ test('a backtick in JSX text pairs across lines', () => {
   assert.equal(getComment('const b = 2; // let me check this', 'slash', 'tsx', state), 'let me check this');
 });
 
+test('a template literal inside a JSX expression is not JSX text', () => {
+  // `{` switches into JavaScript, so the backtick opens a template and the text
+  // inside it is not a comment (codex P2 on #184).
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = <p>{\` // Let me check\`}</p>;', 'slash', 'jsx', state), null);
+  assert.equal(state.quote, null);
+});
+
+test('a JSX text pair does not eat the next template literal', () => {
+  // Both backticks sit in JSX text, so the pending flag has to clear when the
+  // pair completes (codex P2 on #184).
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = <p>Use `npm test`</p>;', 'slash', 'jsx', state), null);
+  assert.equal(state.quote, null);
+  assert.equal(getComment('const t = `a', 'slash', 'jsx', state), null);
+  assert.equal(state.quote, '`', 'the template in code must open');
+  assert.equal(getComment('// inside`; // keep me', 'slash', 'jsx', state), 'keep me');
+});
+
 test('a template literal in code still carries to the next line', () => {
   const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
   assert.equal(getComment('const text = `a ${b} c', 'slash', 'tsx', state), null);

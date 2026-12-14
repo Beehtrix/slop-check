@@ -176,7 +176,20 @@ function isJsxText(text, index) {
   if (close === -1 || close > index) {
     return false;
   }
-  return !NOT_A_TAG_CLOSER.has(text[close - 1]);
+  if (NOT_A_TAG_CLOSER.has(text[close - 1])) {
+    return false;
+  }
+  // A `{` after the tag opens JavaScript inside the element, where a backtick is a
+  // template delimiter again (codex P2 on #184).
+  let braces = 0;
+  for (let i = close + 1; i < index; i += 1) {
+    if (text[i] === '{') {
+      braces += 1;
+    } else if (text[i] === '}') {
+      braces -= 1;
+    }
+  }
+  return braces <= 0;
 }
 
 function findInlineMarker(text, marker, extension, state) {  let quote = state?.quote ?? null;
@@ -245,7 +258,10 @@ function findInlineMarker(text, marker, extension, state) {  let quote = state?.
       if (char === '`' && JSX_EXTENSIONS.has(extension)) {
         if (isJsxText(text, i)) {
           if (state) {
-            state.jsxBacktick = true;
+            // A pair on one line completes in the text node and must not stay
+            // pending, or it would eat the next template literal in code
+            // (codex P2 on #184).
+            state.jsxBacktick = !state.jsxBacktick;
           }
           continue;
         }
