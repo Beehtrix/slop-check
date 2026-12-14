@@ -679,6 +679,28 @@ test('--path . at the repository root keeps every file', (t) => {
   );
 });
 
+test('--path leaves out a commit that touches another folder', (t) => {
+  // A commit-message finding used to score even when the commit touched no selected
+  // file, so an unrelated package failed this one's gate (codex P2 on #176).
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'const a = 1;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'chore: the two packages'], { cwd: repo });
+  spawnSync('git', ['checkout', '-q', '-b', 'feature'], { cwd: repo });
+  writeFileSync(join(repo, 'packages/web/b.js'), 'const b = 1;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: supercharge web'], { cwd: repo });
+
+  const unscoped = JSON.parse(run(repo, ['--json']).stdout);
+  assert.ok(unscoped.score > 0, 'the commit message must score without --path');
+
+  const scoped = JSON.parse(run(repo, ['--json', '--path', 'packages/api']).stdout);
+  assert.equal(scoped.files, 0);
+  assert.equal(scoped.score, 0, 'a commit outside the selected path must not score');
+});
+
 test('--path with a wildcard folder keeps the files below it', (t) => {
   const repo = makeRepo(t);
   mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
