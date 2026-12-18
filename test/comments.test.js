@@ -297,6 +297,29 @@ test('a position inside a tag is not JSX text', () => {
   assert.equal(getComment('const t = ` // Let me check`;', 'slash', 'tsx', state), null);
 });
 
+test('a block comment opener in JSX text stays text', () => {
+  // The `/*` is rendered JSX text, not a JavaScript block comment; the real trailing
+  // comment must stay visible (codex P2 on #184).
+  assert.equal(
+    getComment("const A = <p>Use `/*` for comments</p>; // Let me check", 'slash', 'jsx'),
+    'Let me check',
+  );
+});
+
+test('a commented brace inside a JSX expression does not end it early', () => {
+  // The `}` inside the block comment must not be counted as the expression close,
+  // or the real trailing comment is classified as JSX text (codex P2 on #184).
+  assert.equal(
+    getComment('const A = <p>{value /* } */ + 1 // Let me check', 'slash', 'jsx'),
+    'Let me check',
+  );
+  // A regex literal containing a brace is skipped while balancing too.
+  assert.equal(
+    getComment('const A = <p>{/}/.test(x) + 1</p>; // Let me check', 'slash', 'jsx'),
+    'Let me check',
+  );
+});
+
 test('a comparison is not an opening tag', () => {
   // `a <b && b > 0` is code: the `&&` makes the body no attribute list, so the
   // trailing comment is a real comment (codex P2 on #184).

@@ -232,6 +232,24 @@ function skipJsxExpression(text, open) {
       }
       continue;
     }
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) {
+        return text.length;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (char === '/' && text[i + 1] === '/') {
+      return text.length;
+    }
+    if (char === '/' && isRegexStart(text, i)) {
+      const regexEnd = skipRegexLiteral(text, i);
+      if (regexEnd !== -1) {
+        i = regexEnd;
+        continue;
+      }
+    }
     if (QUOTES.includes(char)) {
       quote = char;
     } else if (char === '{') {
@@ -268,9 +286,10 @@ function isJsxText(text, index) {
       continue;
     }
 
-    // A block comment is a comment, not JSX text: `<p>` inside it must not open an
-    // element and hide a real comment later on the line (codex P2 on #184).
-    if (char === '/' && text[i + 1] === '*') {
+    // A block comment in JavaScript is a comment, not JSX text: `<p>` inside it must
+    // not open an element and hide a real comment later on the line (codex P2 on
+    // #184). Inside open JSX text a `/*` is rendered text, not a JavaScript comment.
+    if (open.length === 0 && char === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       if (end === -1) {
         break;

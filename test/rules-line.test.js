@@ -108,6 +108,7 @@ describe('focused-test', () => {
     assertClean('focused-test', 'cart.test.tsx', 'render(<p>Use `test.only(name, fn)` to focus a test</p>);');
     assertClean('focused-test', 'cart.test.jsx', 'render(<p>Use `it.only(name, fn)` to focus a test</p>);');
     assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{test.only(name, fn)}</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{value /* } */ + test.only(name, fn)}</p>);');
   });
 
   test('ignores skipped tests, other methods, strings and comments', () => {
