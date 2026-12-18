@@ -607,6 +607,19 @@ describe('placeholder-test', () => {
     assertClean('placeholder-test', 'test/cart.test.js', 'const doc = "it(\'x\', () => {})";');
   });
 
+  test('ignores placeholder assertions shown as JSX text but checks JSX expressions', () => {
+    assertClean('placeholder-test', 'test/cart.test.tsx', 'render(<pre>expect(true).toEqual(true)</pre>);');
+    assertClean('placeholder-test', 'test/cart.test.jsx', "render(<pre>it('x', () => {})</pre>);");
+    assertFlags('placeholder-test', 'test/cart.test.tsx', 'render(<pre>{expect(true).toEqual(true)}</pre>);');
+  });
+
+  test('flags empty tests whose title is an interpolated template literal', () => {
+    assertFlags('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => {});');
+    assertFlags('placeholder-test', 'test/cart.test.js', 'test(`a ${x} b ${y}`, async function () {});');
+    assertClean('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => { run(); });');
+    assertClean('placeholder-test', 'test/cart.test.js', 'it(name, () => {});');
+  });
+
   test('ignores a placeholder inside a multiline template fixture (codex P2 on #199)', () => {
     const source = [
       'const fixture = `',

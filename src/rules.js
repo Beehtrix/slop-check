@@ -23,8 +23,8 @@ const PLACEHOLDER_TEST_ASSERTIONS = [
 ];
 
 const PLACEHOLDER_TEST_CALLS = [
-  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1)[^\\])*\1\s*,\s*(?:async\s*)?\(\s*\)\s*=>\s*\{\s*\}\s*,?\s*\)/,
-  /\b(?:it|test|specify)\s*\(\s*(['"`])(?:\\.|(?!\1)[^\\])*\1\s*,\s*(?:async\s*)?function\s*\(\s*\)\s*\{\s*\}\s*,?\s*\)/,
+  /\b(?:it|test|specify)\s*\(\s*(?:(['"`])(?:\\.|(?!\1)[^\\])*\1|""(?:\\.|[^\\])*?\})\s*,\s*(?:async\s*)?\(\s*\)\s*=>\s*\{\s*\}\s*,?\s*\)/,
+  /\b(?:it|test|specify)\s*\(\s*(?:(['"`])(?:\\.|(?!\1)[^\\])*\1|""(?:\\.|[^\\])*?\})\s*,\s*(?:async\s*)?function\s*\(\s*\)\s*\{\s*\}\s*,?\s*\)/,
 ];
 
 // Python: a body that is only `assert True`, or a one-line test that only
@@ -261,6 +261,153 @@ function isScriptFile(file) {
 // Blank out string contents so `'pick: any'` is not read as a type.
 function withoutStrings(text) {
   return text.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+}
+
+const JSX_EXTENSIONS = ['jsx', 'tsx'];
+const JSX_TAG_START = /[A-Za-z/>]/;
+const JSX_NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
+const JSX_NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%']);
+
+// Finds the closing `}` of a `{...}` JSX expression, skipping strings, comments, and regexes.
+function skipJsxBraces(text, open) {
+  let depth = 0;
+  let quote = null;
+  for (let i = open; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) {
+        return text.length;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (char === '/' && text[i + 1] === '/') {
+      return text.length;
+    }
+    if (char === '/' && /[=(,:[!?;{]/.test(text.slice(0, i).trimEnd().slice(-1))) {
+      let inClass = false;
+      let end = -1;
+      for (let j = i + 1; j < text.length; j += 1) {
+        if (text[j] === '\\') {
+          j += 1;
+        } else if (text[j] === '[') {
+          inClass = true;
+        } else if (text[j] === ']') {
+          inClass = false;
+        } else if (text[j] === '/' && !inClass) {
+          end = j;
+          break;
+        }
+      }
+      if (end !== -1) {
+        i = end;
+        continue;
+      }
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+    } else if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return i + 1;
+      }
+    }
+  }
+  return text.length;
+}
+
+// Reads a JSX opening or closing tag at `open`; returns null for comparisons, type arguments,
+// and other `<` operators.
+function readJsxTag(text, open) {
+  if (text[open] !== '<') {
+    return null;
+  }
+  const next = text[open + 1] ?? '';
+  if (!JSX_TAG_START.test(next)) {
+    return null;
+  }
+  if (next !== '/' && open > 0 && /[\w$]/.test(text[open - 1])) {
+    return null;
+  }
+  let quote = null;
+  for (let i = open + 1; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '{') {
+      i = skipJsxBraces(text, i) - 1;
+      continue;
+    }
+    if (char === '>') {
+      if (JSX_NOT_A_TAG_CLOSER.has(text[i - 1])) {
+        return null;
+      }
+      return { end: i, closing: next === '/', selfClosing: text[i - 1] === '/' };
+    }
+    if (JSX_NOT_IN_A_TAG_BODY.has(char)) {
+      return null;
+    }
+  }
+  return null;
+}
+
+// JSX text renders to the user rather than executing, so a placeholder shown as text is
+// not a test that cannot fail. `{...}` expressions stay executable and are kept.
+function withoutJsxText(code, extension) {
+  if (!JSX_EXTENSIONS.includes(extension)) {
+    return code;
+  }
+  let out = '';
+  let open = 0;
+  let i = 0;
+  while (i < code.length) {
+    const tag = readJsxTag(code, i);
+    if (tag) {
+      out += code.slice(i, tag.end + 1);
+      i = tag.end + 1;
+      if (tag.closing) {
+        open = Math.max(0, open - 1);
+      } else if (!tag.selfClosing) {
+        open += 1;
+      }
+      continue;
+    }
+    if (open > 0) {
+      if (code[i] === '{') {
+        const end = skipJsxBraces(code, i);
+        out += code.slice(i, end);
+        i = end;
+        continue;
+      }
+      out += ' ';
+      i += 1;
+      continue;
+    }
+    out += code[i];
+    i += 1;
+  }
+  return out;
 }
 
 // Cuts off a trailing comment but keeps string contents, so `"debug: #{x}"` in
@@ -646,7 +793,7 @@ export const RULES = [
       // is a test that cannot fail (codex P2 on #199). The tracked JavaScript code
       // view also elides lines inside a multiline template fixture, not just
       // same-line strings (codex P2 on #199).
-      const code = ctx.code ?? codeBeforeComment(ctx.text, '//');
+      const code = withoutJsxText(ctx.code ?? codeBeforeComment(ctx.text, '//'), ctx.file.extension);
       if (matchesAny(withoutStrings(code), PLACEHOLDER_TEST_ASSERTIONS)) {
         return true;
       }
