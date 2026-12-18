@@ -1,7 +1,7 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
 import { readFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
@@ -109,7 +109,8 @@ function wildcardMatch(pattern, path) {
 // too: `packages/*/src` selects `packages/api/src/a.js`, not only a file named `src`.
 function patternSelects(pattern, path) {
   if (!pattern.includes('*')) {
-    return path === pattern || path.startsWith(`${pattern}/`);
+    const prefix = pattern.endsWith('/') ? pattern : `${pattern}/`;
+    return path === pattern || path.startsWith(prefix);
   }
 
   let candidate = path;
@@ -132,7 +133,7 @@ export function makePathFilter(root, cwd, paths = []) {
   // ancestor component such as `--path '../*/src'` or `/tmp/*/src` can match it.
   const patterns = paths.map((value) => resolve(cwd, value).split(sep).join('/'));
   return (path) => {
-    const target = join(base, path).split(sep).join('/');
+    const target = (isAbsolute(path) ? resolve(path) : join(base, path)).split(sep).join('/');
     return patterns.some((pattern) => patternSelects(pattern, target));
   };
 }

@@ -702,6 +702,17 @@ test('--path with a wildcard ancestor matches the checkout folder', (t) => {
   assert.deepEqual([...new Set(wildcard.findings.map((finding) => finding.file))], ['src/a.js']);
 });
 
+test('--path / keeps every file in the repository', (t) => {
+  const repo = makeRepo(t);
+  writeFileSync(join(repo, 'top.js'), 'debugger;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: add debugger'], { cwd: repo });
+
+  const rootScope = JSON.parse(run(repo, ['--all', '--json', '--path', '/']).stdout);
+  assert.equal(rootScope.files, 2);
+  assert.deepEqual([...new Set(rootScope.findings.map((finding) => finding.file))], ['top.js']);
+});
+
 test('--path leaves out a commit that touches another folder', (t) => {
   // A commit-message finding used to score even when the commit touched no selected
   // file, so an unrelated package failed this one's gate (codex P2 on #176).

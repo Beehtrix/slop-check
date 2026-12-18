@@ -541,6 +541,24 @@ test('stdin --path resolves against the repository root from a subfolder', (t) =
   assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', 'packages/api/src/a.js', 1]]);
 });
 
+test('stdin --path matches an absolute diff filename', (t) => {
+  const dir = makeTempDir(t, 'slop-check-stdin-abs-');
+  const file = join(dir, 'src/a.js');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(file, 'debugger;\n');
+  const diffText = [
+    '--- /dev/null',
+    `+++ ${file}`,
+    '@@ -0,0 +1 @@',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: dir, mode: 'stdin', diffText, paths: [file] });
+  assert.equal(result.files, 1);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', file, 1]]);
+});
+
 test('stdin mode ignores the file on disk when it decides what a comment line sits in (#193)', (t) => {
   const dir = makeTempDir(t, 'slop-check-stdin-source-');
   // On disk, line 2 is inside a template literal, so branch mode would not call it a comment.
