@@ -171,6 +171,82 @@ const IDENTIFIER_CHAR = /[\w$]/;
 // (`a <b && b > 0`), not an element (codex P2 on #184).
 const NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%']);
 
+// A TSX generic arrow header such as `<T,>(x: T) => ...` follows an expression
+// start and ends in an arrow after its parenthesized parameters, so it is not a tag.
+function isGenericArrowHeader(text, open) {
+  const before = text.slice(0, open).trimEnd();
+  if (before !== '' && !/[=(,:;!?&|[{]$/.test(before) && !/\breturn$/.test(before)) {
+    return false;
+  }
+  let depth = 0;
+  let quote = null;
+  let close = -1;
+  for (let i = open; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (QUOTES.includes(char)) {
+      quote = char;
+    } else if (char === '<') {
+      depth += 1;
+    } else if (char === '>') {
+      depth -= 1;
+      if (depth === 0) {
+        close = i;
+        break;
+      }
+    }
+  }
+  if (close === -1) {
+    return false;
+  }
+  const header = text.slice(open + 1, close);
+  if (!/^[A-Za-z_$][\w$]*/.test(header) || !/[=,]|\bextends\b/.test(header)) {
+    return false;
+  }
+  let i = close + 1;
+  while (text[i] === ' ') {
+    i += 1;
+  }
+  if (text[i] !== '(') {
+    return false;
+  }
+  let parens = 0;
+  quote = null;
+  for (; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (QUOTES.includes(char)) {
+      quote = char;
+    } else if (char === '(') {
+      parens += 1;
+    } else if (char === ')') {
+      parens -= 1;
+      if (parens === 0) {
+        i += 1;
+        break;
+      }
+    }
+  }
+  while (text[i] === ' ') {
+    i += 1;
+  }
+  return text.startsWith('=>', i);
+}
+
 // Reads a tag that starts at `open`, such as `<p>`, `<br />` or `</p>`. A `>` of an
 // operator, a comparison, or a type argument closes no tag, so that case is null.
 function readJsxTag(text, open) {
@@ -178,7 +254,7 @@ function readJsxTag(text, open) {
   // Only an opening tag can be a type argument (`Array.of<string>`); a closing one
   // always ends an element, even right after a word (codex P2 on #184).
   const afterIdentifier = next !== '/' && open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
-  if (!JSX_TAG_START.test(next) || afterIdentifier) {
+  if (!JSX_TAG_START.test(next) || afterIdentifier || isGenericArrowHeader(text, open)) {
     return null;
   }
   const close = text.indexOf('>', open + 1);
@@ -222,15 +298,35 @@ function isOperatorBody(text, from, to) {
 function skipJsxExpression(text, open) {
   let depth = 0;
   let quote = null;
+  const interpolation = [];
   for (let i = open; i < text.length; i += 1) {
     const char = text[i];
     if (quote) {
       if (char === '\\') {
         i += 1;
+      } else if (quote === '`' && text.startsWith('${', i)) {
+        interpolation.push(1);
+        i += 1;
+        quote = null;
       } else if (char === quote) {
         quote = null;
       }
       continue;
+    }
+    if (interpolation.length > 0) {
+      const last = interpolation.length - 1;
+      if (char === '{') {
+        interpolation[last] += 1;
+        continue;
+      }
+      if (char === '}') {
+        interpolation[last] -= 1;
+        if (interpolation[last] === 0) {
+          interpolation.pop();
+          quote = '`';
+        }
+        continue;
+      }
     }
     if (char === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
