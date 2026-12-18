@@ -276,12 +276,14 @@ function isGenericArrowHeader(text, open) {
 
 // Reads a tag that starts at `open`, such as `<p>`, `<br />` or `</p>`. A `>` of an
 // operator, a comparison, or a type argument closes no tag, so that case is null.
-function readJsxTag(text, open) {
+function readJsxTag(text, open, insideText = false) {
   const next = text[open + 1] ?? '';
   // Only an opening tag can be a type argument (`Array.of<string>`); a closing one
   // always ends an element, even right after a word (codex P2 on #184).
   const afterIdentifier = next !== '/' && open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
-  if (!JSX_TAG_START.test(next) || afterIdentifier || isGenericArrowHeader(text, open)) {
+  // A colon before `<` in rendered JSX text is text, not a TypeScript type position
+  // (`<p>Signature: <code>...`), so do not apply the type-header shortcut there.
+  if (!JSX_TAG_START.test(next) || afterIdentifier || (!insideText && isGenericArrowHeader(text, open))) {
     return null;
   }
   const close = text.indexOf('>', open + 1);
@@ -433,7 +435,7 @@ function isJsxText(text, index) {
         continue;
       }
       if (char === '<') {
-        const tag = readJsxTag(text, i);
+        const tag = readJsxTag(text, i, true);
         if (tag) {
           // A position inside a tag is not text, even for a child element.
           if (index <= tag.end) {

@@ -115,6 +115,11 @@ describe('focused-test', () => {
     assertFlags('focused-test', 'cart.test.jsx', "render(<p>{fdescribe('suite', fn)}</p>);");
   });
 
+  test('finds a focus call after a JSX text colon (codex P2 on #184)', () => {
+    assertFlags('focused-test', 'cart.test.tsx', 'const A = <p>"Signature: <code>(x): T</code>"</p>; test.only("name", fn);');
+    assertFlags('focused-test', 'cart.test.jsx', 'const A = <p>Note: <b>demo</b></p>; fit("name", fn);');
+  });
+
   test('ignores skipped tests, other methods, strings and comments', () => {
     for (const line of [
       "xit('cart', checkCart);",
