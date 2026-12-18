@@ -140,7 +140,18 @@ export function runCheck(options) {
   const root = isStdin ? options.cwd : findRepoRoot(options.cwd);
   const config = options.config || loadConfig(root);
   const enabled = enabledRules(config);
-  const inPaths = makePathFilter(root, options.cwd, options.paths);
+  // A stdin diff names files relative to the repository root. Resolve `--path` from the
+  // working folder against that same root, so running from a package subfolder still
+  // selects its files; outside a repository the working folder is the best root we have.
+  let scopeRoot = root;
+  if (isStdin) {
+    try {
+      scopeRoot = findRepoRoot(options.cwd);
+    } catch {
+      scopeRoot = options.cwd;
+    }
+  }
+  const inPaths = makePathFilter(scopeRoot, options.cwd, options.paths);
   const isChecked = (path) => inPaths(path) && !isIgnored(path, config) && getLanguage(path) !== null;
 
   let base = null;

@@ -524,6 +524,23 @@ test('stdin mode checks a diff without a git repo and does not read files from d
   assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['empty-catch', 'app.go', 2]]);
 });
 
+test('stdin --path resolves against the repository root from a subfolder', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
+  const diffText = [
+    'diff --git a/packages/api/src/a.js b/packages/api/src/a.js',
+    '--- a/packages/api/src/a.js',
+    '+++ b/packages/api/src/a.js',
+    '@@ -0,0 +1 @@',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: join(repo, 'packages/api'), mode: 'stdin', diffText, paths: ['src/a.js'] });
+  assert.equal(result.files, 1);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', 'packages/api/src/a.js', 1]]);
+});
+
 test('stdin mode ignores the file on disk when it decides what a comment line sits in (#193)', (t) => {
   const dir = makeTempDir(t, 'slop-check-stdin-source-');
   // On disk, line 2 is inside a template literal, so branch mode would not call it a comment.
