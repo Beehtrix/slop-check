@@ -160,7 +160,7 @@ function isShift(text, index, extension) {
 // backticks are shown, not parsed (#181). A `>` that belongs to an operator (`=>`,
 // `>=`, `>>`, `->`) closes no tag, and a `<` starts one only before a name, `/` or
 // `>`, so `a < b` is a comparison (codex P2 on #184).
-const JSX_TAG_START = /[A-Za-z/>]/;
+const JSX_TAG_START = /[\p{ID_Start}$_/>]/u;
 const NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
 // An identifier right before `<` makes it a TypeScript type argument
 // (`Array.of<string>(...)`), not an element (codex P2 on #184).
@@ -439,7 +439,9 @@ function isJsxText(text, index) {
     }
   }
 
-  return open.length > 0;
+  // A `{` at this position opens a JavaScript expression inside JSX children;
+  // keep that opener in the extracted code stream (codex P2 on #184).
+  return open.length > 0 && text[index] !== '{';
 }
 
 function findInlineMarker(text, marker, extension, state, code) {

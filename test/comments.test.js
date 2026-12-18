@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getComment } from '../src/comments.js';
+import { getComment, readJavaScriptCode } from '../src/comments.js';
 
 test('finds a slash comment at the start of a line', () => {
   assert.equal(getComment('// hi', 'slash'), 'hi');
@@ -324,6 +324,20 @@ test('a comparison is not an opening tag', () => {
   // `a <b && b > 0` is code: the `&&` makes the body no attribute list, so the
   // trailing comment is a real comment (codex P2 on #184).
   assert.equal(getComment('const ok = a <b && b > 0; // Let me check', 'slash', 'jsx'), 'Let me check');
+});
+
+test('a JSX child tag name may start with _, $, or a Unicode letter', () => {
+  // These are valid JSX identifier starts, so the child opening tag must balance
+  // its closing tag and leave the parent text intact (codex P2 on #184).
+  for (const name of ['_Child', '$Child', '\u00c9l\u00e8ve']) {
+    const line = `const A = <p>" <${name}>child</${name}> "</p>; // Let me check`;
+    assert.equal(getComment(line, 'slash', 'jsx'), 'Let me check', name);
+  }
+});
+
+test('a JSX expression opener is kept in the code stream', () => {
+  const code = readJavaScriptCode([{ number: 1, text: "render(<p>{fdescribe('suite', fn)}</p>);" }], 'jsx');
+  assert.match(code[0], /\{fdescribe\("", fn\)/);
 });
 
 test('a closed child keeps its parent text', () => {

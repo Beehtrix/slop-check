@@ -111,6 +111,7 @@ describe('focused-test', () => {
     assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{value /* } */ + test.only(name, fn)}</p>);');
     assertFlags('focused-test', 'cart.test.tsx', 'const define = <T,>(x: T) => test.only("name", fn);');
     assertFlags('focused-test', 'cart.test.jsx', 'const A = <p>{`outer ${`inner } text`} tail` + test.only("name", fn)}</p>;');
+    assertFlags('focused-test', 'cart.test.jsx', "render(<p>{fdescribe('suite', fn)}</p>);");
   });
 
   test('ignores skipped tests, other methods, strings and comments', () => {
@@ -333,6 +334,7 @@ describe('change-history-comment', () => {
 describe('narration-comment', () => {
   test('flags the AI talking', () => {
     assertFlags('narration-comment', 'a.js', '// Let me check');
+    assertFlags('narration-comment', 'cart.jsx', 'const A = <p>" <_Child>child</_Child> "</p>; // Let me check');
     assertFlags('narration-comment', 'a.js', '// As requested, retry twice');
     assertFlags('narration-comment', 'a.js', "// I've added a guard so this does not crash");
     assertFlags('narration-comment', 'a.js', '// I have updated the cache key');
