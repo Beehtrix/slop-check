@@ -585,6 +585,11 @@ describe('placeholder-test', () => {
     // A trailing Python comment is an annotation, not a second statement (codex P2 on #199).
     assertFlags('placeholder-test', 'test/test_cart.py', '    assert True  # smoke test');
     assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass  # pending');
+    // Executable code after a leading block comment must still be inspected (codex P2 on #199).
+    assertFlags('placeholder-test', 'test/cart.test.js', "/* note */ it('x', () => {});");
+    assertFlags('placeholder-test', 'test/cart.test.js', '/* note */ expect(true).toBe(true);');
+    assertClean('placeholder-test', 'test/cart.test.js', '/* note */ expect(result).toBe(true);');
+    assertClean('placeholder-test', 'test/cart.test.js', '/* expect(true).toBe(true); */');
   });
 
   test('does not stall on a test name full of escapes (#186)', () => {
@@ -611,6 +616,22 @@ describe('placeholder-test', () => {
     assertClean('placeholder-test', 'test/cart.test.tsx', 'render(<pre>expect(true).toEqual(true)</pre>);');
     assertClean('placeholder-test', 'test/cart.test.jsx', "render(<pre>it('x', () => {})</pre>);");
     assertFlags('placeholder-test', 'test/cart.test.tsx', 'render(<pre>{expect(true).toEqual(true)}</pre>);');
+  });
+
+  test('preserves JSX nesting across source lines (codex P2 on #199)', () => {
+    const source = [
+      'render(',
+      '  <pre>',
+      '    expect(true).toEqual(true)',
+      '  </pre>',
+      ');',
+    ];
+    const file = {
+      path: 'test/cart.test.tsx',
+      lines: source.slice(2, 3).map((text, index) => ({ number: index + 3, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    assert.deepEqual(checkFile(file, DEFAULT_RULES), []);
   });
 
   test('flags empty tests whose title is an interpolated template literal', () => {

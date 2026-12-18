@@ -410,40 +410,47 @@ function readJsxTag(text, open) {
 
 // JSX text renders to the user rather than executing, so a placeholder shown as text is
 // not a test that cannot fail. `{...}` expressions stay executable and are kept.
-function withoutJsxText(code, extension) {
+// Preserve the open-element depth across source lines so multiline JSX is elided too.
+export function withoutJsxTextLines(codes, extension) {
   if (!JSX_EXTENSIONS.includes(extension)) {
-    return code;
+    return codes;
   }
-  let out = '';
   let open = 0;
-  let i = 0;
-  while (i < code.length) {
-    const tag = readJsxTag(code, i);
-    if (tag) {
-      out += code.slice(i, tag.end + 1);
-      i = tag.end + 1;
-      if (tag.closing) {
-        open = Math.max(0, open - 1);
-      } else if (!tag.selfClosing) {
-        open += 1;
-      }
-      continue;
-    }
-    if (open > 0) {
-      if (code[i] === '{') {
-        const end = skipJsxBraces(code, i);
-        out += code.slice(i, end);
-        i = end;
+  return codes.map((code) => {
+    let out = '';
+    let i = 0;
+    while (i < code.length) {
+      const tag = readJsxTag(code, i);
+      if (tag) {
+        out += code.slice(i, tag.end + 1);
+        i = tag.end + 1;
+        if (tag.closing) {
+          open = Math.max(0, open - 1);
+        } else if (!tag.selfClosing) {
+          open += 1;
+        }
         continue;
       }
-      out += ' ';
+      if (open > 0) {
+        if (code[i] === '{') {
+          const end = skipJsxBraces(code, i);
+          out += code.slice(i, end);
+          i = end;
+          continue;
+        }
+        out += ' ';
+        i += 1;
+        continue;
+      }
+      out += code[i];
       i += 1;
-      continue;
     }
-    out += code[i];
-    i += 1;
-  }
-  return out;
+    return out;
+  });
+}
+
+function withoutJsxText(code, extension) {
+  return withoutJsxTextLines([code], extension)[0];
 }
 
 // Cuts off a trailing comment but keeps string contents, so `"debug: #{x}"` in
@@ -796,7 +803,7 @@ export const RULES = [
     message: 'This test cannot fail, so it checks nothing.',
     appliesTo: (file) => file.isTest && (JAVASCRIPT_EXTENSIONS.includes(file.extension) || file.extension === 'py'),
     check: (ctx) => {
-      if (ctx.isCommentLine) {
+      if (ctx.isCommentLine && !JAVASCRIPT_EXTENSIONS.includes(ctx.file.extension)) {
         return false;
       }
       if (ctx.file.extension === 'py') {
@@ -807,8 +814,10 @@ export const RULES = [
       // A fixture string or a trailing comment can hold the same text, and neither
       // is a test that cannot fail (codex P2 on #199). The tracked JavaScript code
       // view also elides lines inside a multiline template fixture, not just
-      // same-line strings (codex P2 on #199).
-      const code = withoutJsxText(ctx.code ?? codeBeforeComment(ctx.text, '//'), ctx.file.extension);
+      // same-line strings (codex P2 on #199). Leading block comments can also leave
+      // executable code on the same line, so inspect the tracked view there too
+      // (codex P2 on #199).
+      const code = ctx.jsxCode ?? withoutJsxText(ctx.code ?? codeBeforeComment(ctx.text, '//'), ctx.file.extension);
       if (matchesAny(withoutStrings(code), PLACEHOLDER_TEST_ASSERTIONS)) {
         return true;
       }

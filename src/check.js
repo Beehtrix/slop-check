@@ -2,7 +2,7 @@
 
 import { BLOCK_LINE_STAR, getBlockCommentSyntax, getComment, readHashBlockLine, readJavaScriptCode, tracksMultilineStrings } from './comments.js';
 import { getLanguage, getRuleExtension, isExampleFile, isTestFile } from './languages.js';
-import { RULES } from './rules.js';
+import { RULES, withoutJsxTextLines } from './rules.js';
 
 // Very long lines are almost always minified or generated code.
 export const MAX_LINE_LENGTH = 1000;
@@ -330,8 +330,10 @@ function readAddedLineData(file, info, needsCode) {
   const data = readComments(lines, info.style, info.extension);
   if (needsCode) {
     const code = readJavaScriptCode(lines, info.extension);
+    const jsxCode = withoutJsxTextLines(code, info.extension);
     for (let i = 0; i < lines.length; i += 1) {
       data[i].code = code[i];
+      data[i].jsxCode = jsxCode[i];
     }
   }
   return useSource ? file.lines.map(({ number }) => data[number - 1]) : data;
