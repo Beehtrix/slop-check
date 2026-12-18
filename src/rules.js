@@ -22,10 +22,46 @@ const PLACEHOLDER_TEST_ASSERTIONS = [
   /\bexpect\s*\(\s*true\s*\)\.toBeTruthy\s*\(\s*\)/,
 ];
 
-const PLACEHOLDER_TEST_CALLS = [
-  /\b(?:it|test|specify)\s*\(\s*(?:(['"`])(?:\\.|(?!\1)[^\\])*\1|""(?:\\.|[^\\])*?\})\s*,\s*(?:async\s*)?\(\s*\)\s*=>\s*\{\s*\}\s*,?\s*\)/,
-  /\b(?:it|test|specify)\s*\(\s*(?:(['"`])(?:\\.|(?!\1)[^\\])*\1|""(?:\\.|[^\\])*?\})\s*,\s*(?:async\s*)?function\s*\(\s*\)\s*\{\s*\}\s*,?\s*\)/,
-];
+// The tracked code view replaces string titles with `""`; a template title with `${...}`
+// keeps interpolation tokens after that placeholder until the closing `}`. Bound the
+// title scan so it cannot cross the separator into the test body (codex P2 on #199).
+const EMPTY_TEST_CALLBACK = /^\s*(?:async\s*)?(?:\(\s*\)\s*=>\s*\{\s*\}|function\s*\(\s*\)\s*\{\s*\})\s*,?\s*\)/;
+
+function hasPlaceholderTestCall(code) {
+  for (const match of code.matchAll(/\b(?:it|test|specify)\s*\(\s*/g)) {
+    const start = match.index + match[0].length;
+    if (!code.startsWith('""', start)) {
+      continue;
+    }
+    let depth = 0;
+    let separator = -1;
+    for (let i = start + 2; i < code.length; i += 1) {
+      const char = code[i];
+      if (char === '"' && code[i + 1] === '"') {
+        i += 1;
+        continue;
+      }
+      if (char === '(' || char === '[' || char === '{') {
+        depth += 1;
+      } else if (char === ')' || char === ']' || char === '}') {
+        if (depth === 0) {
+          if (char === ')') {
+            break;
+          }
+          continue;
+        }
+        depth -= 1;
+      } else if (char === ',' && depth === 0) {
+        separator = i;
+        break;
+      }
+    }
+    if (separator !== -1 && EMPTY_TEST_CALLBACK.test(code.slice(separator + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Python: a body that is only `assert True`, or a one-line test that only
 // `pass`es. Both are read in test files only, where the corpus shows them, so a
@@ -418,27 +454,6 @@ function codeBeforeComment(text, marker) {
   return index === -1 ? text : text.slice(0, index);
 }
 
-// True when `index` sits inside a quoted literal on this line, so a match there is
-// a fixture string and not a call (codex P2 on #199).
-function isInsideString(text, index) {
-  let quote = null;
-
-  for (let i = 0; i < index; i += 1) {
-    const char = text[i];
-
-    if (quote) {
-      if (char === '\\') {
-        i += 1;
-      } else if (char === quote) {
-        quote = null;
-      }
-    } else if (char === "'" || char === '"' || char === '`') {
-      quote = char;
-    }
-  }
-  return quote !== null;
-}
-
 function isHistoryComment(comment) {
   if (/^new:/i.test(comment) || HISTORY_CHANGE.test(comment) || HISTORY_SWAP.test(comment)) {
     return true;
@@ -797,10 +812,7 @@ export const RULES = [
       if (matchesAny(withoutStrings(code), PLACEHOLDER_TEST_ASSERTIONS)) {
         return true;
       }
-      return PLACEHOLDER_TEST_CALLS.some((pattern) => {
-        const match = pattern.exec(code);
-        return match !== null && !isInsideString(code, match.index);
-      });
+      return hasPlaceholderTestCall(code);
     },
   },
   {

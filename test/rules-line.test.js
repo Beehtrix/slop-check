@@ -618,6 +618,9 @@ describe('placeholder-test', () => {
     assertFlags('placeholder-test', 'test/cart.test.js', 'test(`a ${x} b ${y}`, async function () {});');
     assertClean('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => { run(); });');
     assertClean('placeholder-test', 'test/cart.test.js', 'it(name, () => {});');
+    // A real test body with an empty callback must not be mistaken for the test callback.
+    assertClean('placeholder-test', 'test/cart.test.js', "it('checks cart', () => { expect(result).toBe(true); visit({}, () => {}); });");
+    assertClean('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => { expect(result).toBe(true); visit({}, () => {}); });');
   });
 
   test('ignores a placeholder inside a multiline template fixture (codex P2 on #199)', () => {
