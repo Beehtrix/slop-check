@@ -1,7 +1,7 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
 import { readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
@@ -126,9 +126,20 @@ function patternSelects(pattern, path) {
 }
 
 export function makePathFilter(root, cwd, paths = []) {
-  const patterns = paths.map((value) => relative(root, resolve(cwd, value)).split(sep).join('/'));
+  const patterns = paths.map((value) => {
+    const target = resolve(cwd, value);
+    const rel = relative(root, target).split(sep).join('/');
+    // `--path .` at the repository root gives an empty pattern, and an ancestor folder
+    // contains the whole repository too. Both name the whole tree.
+    if (rel === '' || rel === '..' || rel.startsWith('../')) {
+      const fromTarget = relative(target, root);
+      if (fromTarget === '' || (!fromTarget.startsWith('..') && !isAbsolute(fromTarget))) {
+        return '';
+      }
+    }
+    return rel;
+  });
   if (patterns.length === 0) return () => true;
-  // `--path .` at the repository root gives an empty pattern, and it names the whole tree.
   if (patterns.includes('')) return () => true;
   return (path) => patterns.some((pattern) => patternSelects(pattern, path));
 }

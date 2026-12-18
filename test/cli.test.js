@@ -679,6 +679,17 @@ test('--path . at the repository root keeps every file', (t) => {
   );
 });
 
+test('--path .. at the repository root keeps every file', (t) => {
+  const repo = makeRepo(t);
+  writeFileSync(join(repo, 'top.js'), 'debugger;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: add debugger'], { cwd: repo });
+
+  const ancestor = JSON.parse(run(repo, ['--all', '--json', '--path', '..']).stdout);
+  assert.equal(ancestor.files, 2);
+  assert.deepEqual([...new Set(ancestor.findings.map((finding) => finding.file))], ['top.js']);
+});
+
 test('--path leaves out a commit that touches another folder', (t) => {
   // A commit-message finding used to score even when the commit touched no selected
   // file, so an unrelated package failed this one's gate (codex P2 on #176).
