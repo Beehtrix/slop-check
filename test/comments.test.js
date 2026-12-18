@@ -312,6 +312,13 @@ test('a closed child keeps its parent text', () => {
   );
 });
 
+test('a block comment with a tag example hides no real comment', () => {
+  // The commented `<p>` is not an open element, so the trailing comment is real
+  // (codex P2 on #184).
+  assert.equal(getComment('const n = 1; /* <p> */ // Let me check', 'slash', 'jsx'), 'Let me check');
+  assert.equal(getComment('const n = 1; /* <p> */ // Let me check', 'slash', 'tsx'), 'Let me check');
+});
+
 test('a completed element leaves JavaScript, not text', () => {
   // After `/>` or `</span>` the element is closed, so the template literal is
   // code and its contents are not a comment (codex P2 on #184).

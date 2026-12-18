@@ -268,9 +268,26 @@ function isJsxText(text, index) {
       continue;
     }
 
+    // A block comment is a comment, not JSX text: `<p>` inside it must not open an
+    // element and hide a real comment later on the line (codex P2 on #184).
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) {
+        break;
+      }
+      i = end + 1;
+      continue;
+    }
+
     if (open.length > 0) {
       if (char === '{') {
-        i = skipJsxExpression(text, i) - 1;
+        const end = skipJsxExpression(text, i);
+        // `{` switches back to JavaScript, so positions inside the expression are
+        // not JSX text (codex P2 on #184).
+        if (index < end) {
+          return false;
+        }
+        i = end - 1;
         continue;
       }
       if (char === '<') {
@@ -365,22 +382,22 @@ function findInlineMarker(text, marker, extension, state, code) {
       }
     }
 
+    // Recognized JSX text is shown to the user, not executed, so it is not code
+    // either. Skip it before the quote and code paths, so a backtick in text opens
+    // no template and a call-looking string in text never reaches the rules (#181,
+    // codex P2 on #184). A text node that spills onto the next line has no tag on
+    // that line to prove it, so the skipped backtick is remembered until its
+    // partner is skipped too.
+    if (JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
+      if (state && char === '`') {
+        state.jsxBacktick = !state.jsxBacktick;
+      }
+      continue;
+    }
+
     if (QUOTES.includes(char)) {
       code?.push('""');
       if (char === "'" && extension === 'rs' && isRustLifetime(text, i)) {
-        continue;
-      }
-      // In JSX text a backtick is a character the page shows, not a string opener,
-      // so it must not hide the comments on the lines below it (#181). A text node
-      // that spills onto the next line has no tag on that line to prove it, so the
-      // skipped backtick is remembered until its partner is skipped too.
-      if (JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
-        if (state && char === '`') {
-          // A pair on one line completes in the text node and must not stay
-          // pending, or it would eat the next template literal in code
-          // (codex P2 on #184).
-          state.jsxBacktick = !state.jsxBacktick;
-        }
         continue;
       }
       if (char === '`' && state?.jsxBacktick) {
@@ -402,12 +419,6 @@ function findInlineMarker(text, marker, extension, state, code) {
 
     const startsHere = text.startsWith(marker, i);
     const afterSpace = i === 0 || text[i - 1] === ' ' || text[i - 1] === '\t';
-
-    // A marker inside recognized JSX text is a character the page shows, not a
-    // comment, even when it sits between a pair of backticks (codex P2 on #184).
-    if (startsHere && JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
-      continue;
-    }
 
     // In shell, # inside a word (including $#) is not a comment marker.
     const shellWord = HEREDOC_EXTENSIONS.has(extension) && extension !== 'rb'

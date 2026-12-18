@@ -103,6 +103,13 @@ describe('focused-test', () => {
     assert.deepEqual(ruleIds('cart.test.js', lines), []);
   });
 
+  test('ignores a focused call shown as JSX text', () => {
+    // The backticks and the call are rendered text, not executable code (codex P2 on #184).
+    assertClean('focused-test', 'cart.test.tsx', 'render(<p>Use `test.only(name, fn)` to focus a test</p>);');
+    assertClean('focused-test', 'cart.test.jsx', 'render(<p>Use `it.only(name, fn)` to focus a test</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{test.only(name, fn)}</p>);');
+  });
+
   test('ignores skipped tests, other methods, strings and comments', () => {
     for (const line of [
       "xit('cart', checkCart);",
