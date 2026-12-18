@@ -1,7 +1,7 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
 import { readFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
@@ -126,22 +126,15 @@ function patternSelects(pattern, path) {
 }
 
 export function makePathFilter(root, cwd, paths = []) {
-  const patterns = paths.map((value) => {
-    const target = resolve(cwd, value);
-    const rel = relative(root, target).split(sep).join('/');
-    // `--path .` at the repository root gives an empty pattern, and an ancestor folder
-    // contains the whole repository too. Both name the whole tree.
-    if (rel === '' || rel === '..' || rel.startsWith('../')) {
-      const fromTarget = relative(target, root);
-      if (fromTarget === '' || (!fromTarget.startsWith('..') && !isAbsolute(fromTarget))) {
-        return '';
-      }
-    }
-    return rel;
-  });
-  if (patterns.length === 0) return () => true;
-  if (patterns.includes('')) return () => true;
-  return (path) => patterns.some((pattern) => patternSelects(pattern, path));
+  if (paths.length === 0) return () => true;
+  const base = resolve(root);
+  // Keep scopes absolute so `--path ..` covers the checkout and a wildcard in an
+  // ancestor component such as `--path '../*/src'` or `/tmp/*/src` can match it.
+  const patterns = paths.map((value) => resolve(cwd, value).split(sep).join('/'));
+  return (path) => {
+    const target = join(base, path).split(sep).join('/');
+    return patterns.some((pattern) => patternSelects(pattern, target));
+  };
 }
 export function runCheck(options) {
   if (options.mode === 'commit-msg') {
