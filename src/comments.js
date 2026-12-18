@@ -171,11 +171,38 @@ const IDENTIFIER_CHAR = /[\w$]/;
 // (`a <b && b > 0`), not an element (codex P2 on #184).
 const NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%']);
 
+// Whether a `<T>` header starts in TypeScript type position: after `type X =`,
+// inside a type literal/interface on the same line, or after a `:` annotation.
+// Generic function types and call signatures need no comma or constraint.
+function isTypeHeaderContext(text, open) {
+  const line = text.slice(0, open);
+  const trimmed = line.trimEnd();
+  if (/\btype\s+[\w$]+\s*=\s*$/.test(trimmed) || trimmed.endsWith(':')) {
+    return true;
+  }
+  const decl = /\b(?:type\s+[\w$]+\s*=\s*\{|interface\s+[\w$]+[^{]*\{)/.exec(line);
+  if (!decl) {
+    return false;
+  }
+  let depth = 1;
+  for (const char of line.slice(decl.index + decl[0].length)) {
+    if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+    }
+  }
+  return depth > 0;
+}
+
 // A TSX generic arrow header such as `<T,>(x: T) => ...` follows an expression
 // start and ends in an arrow after its parenthesized parameters, so it is not a tag.
+// A generic function type (`type F = <T>(x: T) => T`) or call signature
+// (`type F = { <T>(x: T): T }`) in type position is also not a tag (codex P2 on #184).
 function isGenericArrowHeader(text, open) {
   const before = text.slice(0, open).trimEnd();
-  if (before !== '' && !/[=(,:;!?&|[{]$/.test(before) && !/\breturn$/.test(before)) {
+  const typeContext = isTypeHeaderContext(text, open);
+  if (before !== '' && !typeContext && !/[=(,:;!?&|[{]$/.test(before) && !/\breturn$/.test(before)) {
     return false;
   }
   let depth = 0;
@@ -207,7 +234,7 @@ function isGenericArrowHeader(text, open) {
     return false;
   }
   const header = text.slice(open + 1, close);
-  if (!/^[A-Za-z_$][\w$]*/.test(header) || !/[=,]|\bextends\b/.test(header)) {
+  if (!/^[A-Za-z_$][\w$]*/.test(header) || (!typeContext && !/[=,]|\bextends\b/.test(header))) {
     return false;
   }
   let i = close + 1;
@@ -244,7 +271,7 @@ function isGenericArrowHeader(text, open) {
   while (text[i] === ' ') {
     i += 1;
   }
-  return text.startsWith('=>', i);
+  return text.startsWith('=>', i) || (typeContext && text[i] === ':');
 }
 
 // Reads a tag that starts at `open`, such as `<p>`, `<br />` or `</p>`. A `>` of an
