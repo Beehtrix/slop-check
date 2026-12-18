@@ -302,7 +302,7 @@ function withoutStrings(text) {
 const JSX_EXTENSIONS = ['jsx', 'tsx'];
 const JSX_TAG_START = /[A-Za-z/>]/;
 const JSX_NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
-const JSX_NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%']);
+const JSX_NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%', '<']);
 
 // Finds the closing `}` of a `{...}` JSX expression, skipping strings, comments, and regexes.
 function skipJsxBraces(text, open) {
@@ -363,14 +363,84 @@ function skipJsxBraces(text, open) {
   return text.length;
 }
 
+// A TSX generic arrow header (`<T,>(value: T) => value`, `<T extends U>(...) => ...`)
+// is not a JSX tag (codex P2 on #199).
+function isTsxGenericArrow(text, open) {
+  let close = -1;
+  let quote = null;
+  for (let i = open + 1; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+    } else if (char === '>') {
+      close = i;
+      break;
+    } else if (char === '<' || char === ';' || char === '=') {
+      return false;
+    }
+  }
+  if (close === -1) {
+    return false;
+  }
+  const header = text.slice(open + 1, close).trim();
+  if (!/^[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*)*\s*,?$/.test(header)
+    && !/^[A-Za-z_$][\w$]*\s+extends\s+\S.*$/.test(header)) {
+    return false;
+  }
+  let i = close + 1;
+  while (text[i] === ' ') {
+    i += 1;
+  }
+  if (text[i] !== '(') {
+    return false;
+  }
+  let parens = 0;
+  quote = null;
+  for (; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+    } else if (char === '(') {
+      parens += 1;
+    } else if (char === ')') {
+      parens -= 1;
+      if (parens === 0) {
+        i += 1;
+        break;
+      }
+    }
+  }
+  while (text[i] === ' ') {
+    i += 1;
+  }
+  return text.startsWith('=>', i);
+}
+
 // Reads a JSX opening or closing tag at `open`; returns null for comparisons, type arguments,
-// and other `<` operators.
+// and other `<` operators. An opening tag that reaches the line end is pending and
+// continues on the next source line (codex P2 on #199).
 function readJsxTag(text, open) {
   if (text[open] !== '<') {
     return null;
   }
   const next = text[open + 1] ?? '';
-  if (!JSX_TAG_START.test(next)) {
+  if (!JSX_TAG_START.test(next) || isTsxGenericArrow(text, open)) {
     return null;
   }
   if (next !== '/' && open > 0 && /[\w$]/.test(text[open - 1])) {
@@ -405,48 +475,99 @@ function readJsxTag(text, open) {
       return null;
     }
   }
-  return null;
+  return { pending: true, closing: next === '/', selfClosing: false };
+}
+
+function filterJsxLine(code, state) {
+  let out = '';
+  let i = 0;
+  while (i < code.length) {
+    if (state.pendingTag) {
+      const pending = state.pendingTag;
+      const char = code[i];
+      if (pending.quote) {
+        out += char;
+        i += 1;
+        if (char === '\\' && i < code.length) {
+          out += code[i];
+          i += 1;
+        } else if (char === pending.quote) {
+          pending.quote = null;
+        }
+        continue;
+      }
+      if (char === '"' || char === "'" || char === '`') {
+        pending.quote = char;
+        out += char;
+        i += 1;
+        continue;
+      }
+      if (char === '{') {
+        const end = skipJsxBraces(code, i);
+        out += code.slice(i, end);
+        i = end;
+        continue;
+      }
+      if (char === '>') {
+        out += code.slice(i, i + 1);
+        i += 1;
+        if (pending.closing) {
+          state.open = Math.max(0, state.open - 1);
+        } else if (code[i - 2] !== '/') {
+          state.open += 1;
+        }
+        state.pendingTag = null;
+        continue;
+      }
+      out += char;
+      i += 1;
+      continue;
+    }
+    const tag = readJsxTag(code, i);
+    if (tag) {
+      if (tag.pending) {
+        out += code.slice(i);
+        state.pendingTag = { closing: tag.closing, quote: null };
+        i = code.length;
+        continue;
+      }
+      out += code.slice(i, tag.end + 1);
+      i = tag.end + 1;
+      if (tag.closing) {
+        state.open = Math.max(0, state.open - 1);
+      } else if (!tag.selfClosing) {
+        state.open += 1;
+      }
+      continue;
+    }
+    if (state.open > 0) {
+      if (code[i] === '{') {
+        const end = skipJsxBraces(code, i);
+        const inner = code.slice(i, end);
+        out += filterJsxLine(inner, { open: 0, pendingTag: null });
+        i = end;
+        continue;
+      }
+      out += ' ';
+      i += 1;
+      continue;
+    }
+    out += code[i];
+    i += 1;
+  }
+  return out;
 }
 
 // JSX text renders to the user rather than executing, so a placeholder shown as text is
-// not a test that cannot fail. `{...}` expressions stay executable and are kept.
-// Preserve the open-element depth across source lines so multiline JSX is elided too.
+// not a test that cannot fail. `{...}` expressions stay executable and are kept, with
+// nested JSX inside them filtered too. Preserve open-element depth and unfinished
+// opening tags across source lines so multiline JSX is elided too.
 export function withoutJsxTextLines(codes, extension) {
   if (!JSX_EXTENSIONS.includes(extension)) {
     return codes;
   }
-  let open = 0;
-  return codes.map((code) => {
-    let out = '';
-    let i = 0;
-    while (i < code.length) {
-      const tag = readJsxTag(code, i);
-      if (tag) {
-        out += code.slice(i, tag.end + 1);
-        i = tag.end + 1;
-        if (tag.closing) {
-          open = Math.max(0, open - 1);
-        } else if (!tag.selfClosing) {
-          open += 1;
-        }
-        continue;
-      }
-      if (open > 0) {
-        if (code[i] === '{') {
-          const end = skipJsxBraces(code, i);
-          out += code.slice(i, end);
-          i = end;
-          continue;
-        }
-        out += ' ';
-        i += 1;
-        continue;
-      }
-      out += code[i];
-      i += 1;
-    }
-    return out;
-  });
+  const state = { open: 0, pendingTag: null };
+  return codes.map((code) => filterJsxLine(code, state));
 }
 
 function withoutJsxText(code, extension) {

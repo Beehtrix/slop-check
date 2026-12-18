@@ -618,6 +618,62 @@ describe('placeholder-test', () => {
     assertFlags('placeholder-test', 'test/cart.test.tsx', 'render(<pre>{expect(true).toEqual(true)}</pre>);');
   });
 
+  test('filters nested JSX text inside expression containers (codex P2 on #199)', () => {
+    assertClean('placeholder-test', 'test/cart.test.tsx', 'render(<div>{ready && <pre>expect(true).toEqual(true)</pre>}</div>);');
+    assertFlags('placeholder-test', 'test/cart.test.tsx', 'render(<div>{ready && expect(true).toEqual(true)}</div>);');
+  });
+
+  test('carries unfinished JSX opening tags across source lines (codex P2 on #199)', () => {
+    const source = [
+      'render(',
+      '  <pre',
+      '    className="example">',
+      '    expect(true).toEqual(true)',
+      '  </pre>',
+      ');',
+    ];
+    const file = {
+      path: 'test/cart.test.tsx',
+      lines: source.slice(3, 4).map((text, index) => ({ number: index + 4, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    assert.deepEqual(checkFile(file, DEFAULT_RULES), []);
+  });
+
+  test('excludes TSX generic arrows from opening-tag detection (codex P2 on #199)', () => {
+    const source = [
+      'const identity = <T,>(value: T) => value;',
+      "it('empty', () => {});",
+      'expect(true).toBe(true);',
+    ];
+    const file = {
+      path: 'test/cart.test.tsx',
+      lines: source.map((text, index) => ({ number: index + 1, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    const findings = checkFile(file, DEFAULT_RULES).map((finding) => `${finding.line}:${finding.rule}`);
+    assert.ok(findings.includes('2:placeholder-test'), `expected empty test finding, got ${findings}`);
+    assert.ok(findings.includes('3:placeholder-test'), `expected placeholder assertion finding, got ${findings}`);
+  });
+
+  test('preserves JSX delimiters before stripping JavaScript strings (codex P2 on #199)', () => {
+    const source = ["render(<button>Don't click</button>);", 'expect(true).toBe(true);'];
+    const file = {
+      path: 'test/cart.test.tsx',
+      lines: source.map((text, index) => ({ number: index + 1, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    const findings = checkFile(file, DEFAULT_RULES).map((finding) => `${finding.line}:${finding.rule}`);
+    assert.ok(findings.includes('2:placeholder-test'), `expected placeholder assertion finding, got ${findings}`);
+  });
+
+  test('JSX tag scanning stays linear on long comparison chains (codex P1 on #199)', () => {
+    const line = `const result = a${' <a'.repeat(16000)};`;
+    const start = Date.now();
+    assertClean('placeholder-test', 'test/cart.test.tsx', line);
+    assert.ok(Date.now() - start < 1000, 'JSX preprocessing took too long on a long line');
+  });
+
   test('preserves JSX nesting across source lines (codex P2 on #199)', () => {
     const source = [
       'render(',

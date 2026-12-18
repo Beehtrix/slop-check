@@ -18,6 +18,7 @@ const HEREDOC_EXTENSIONS = new Set(['rb', ...SHELL_EXTENSIONS]);
 const RUBY_HEREDOC = /^<<([-~]?)(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))/;
 const SHELL_HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\?([A-Za-z_]\w*))/;
 const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
+const JSX_EXTENSIONS = new Set(['jsx', 'tsx']);
 
 export function getBlockCommentSyntax(extension) {
   if (POWERSHELL_EXTENSIONS.has(extension)) {
@@ -155,6 +156,90 @@ function isShift(text, index, extension) {
   return before.lastIndexOf('((') > before.lastIndexOf('))');
 }
 
+// Whether `index` is JSX text between tags, so a quote there is rendered text
+// rather than a JavaScript string (codex P2 on #199).
+function isJsxTextPosition(text, index) {
+  let open = 0;
+  let quote = null;
+  for (let i = 0; i < index; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '/' && text[i + 1] === '/') {
+      break;
+    }
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) {
+        break;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (open > 0 && char === '{') {
+      const end = skipJsxExpression(text, i);
+      if (index < end) {
+        return false;
+      }
+      i = end - 1;
+      continue;
+    }
+    if (char === '<' && (i === 0 || !/[\w$]/.test(text[i - 1]))) {
+      const next = text[i + 1] ?? '';
+      if (next === '/') {
+        const close = text.indexOf('>', i + 2);
+        if (close !== -1) {
+          open = Math.max(0, open - 1);
+          i = close;
+          continue;
+        }
+      } else if (/[A-Za-z]/.test(next)) {
+        let j = i + 1;
+        let tagQuote = null;
+        for (; j < text.length; j += 1) {
+          const c = text[j];
+          if (tagQuote) {
+            if (c === '\\') {
+              j += 1;
+            } else if (c === tagQuote) {
+              tagQuote = null;
+            }
+            continue;
+          }
+          if (c === '"' || c === "'" || c === '`') {
+            tagQuote = c;
+          } else if (c === '{') {
+            j = skipJsxExpression(text, j) - 1;
+          } else if (c === '>') {
+            break;
+          }
+        }
+        if (j < text.length) {
+          if (index <= j) {
+            return false;
+          }
+          if (text[j - 1] !== '/') {
+            open += 1;
+          }
+          i = j;
+          continue;
+        }
+      }
+    }
+  }
+  return open > 0;
+}
+
 function findInlineMarker(text, marker, extension, state, code) {
   let quote = state?.quote ?? null;
   // Each open ${...} expression has its own brace depth; a nested template
@@ -208,6 +293,11 @@ function findInlineMarker(text, marker, extension, state, code) {
           continue;
         }
       }
+    }
+
+    if (JSX_EXTENSIONS.has(extension) && QUOTES.includes(char) && isJsxTextPosition(text, i)) {
+      code?.push(char);
+      continue;
     }
 
     if (QUOTES.includes(char)) {
