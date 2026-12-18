@@ -607,6 +607,21 @@ describe('placeholder-test', () => {
     assertClean('placeholder-test', 'test/cart.test.js', 'const doc = "it(\'x\', () => {})";');
   });
 
+  test('ignores a placeholder inside a multiline template fixture (codex P2 on #199)', () => {
+    const source = [
+      'const fixture = `',
+      'expect(true).toBe(true);',
+      "it('x', () => {});",
+      '`;',
+    ];
+    const file = {
+      path: 'test/cart.test.js',
+      lines: source.slice(1, 3).map((text, index) => ({ number: index + 2, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    assert.deepEqual(checkFile(file, DEFAULT_RULES), []);
+  });
+
   test('stays quiet on a real assertion, a todo and a plain file (#186)', () => {
     assertClean('placeholder-test', 'test/cart.test.js', "expect(result).toBe(true);");
     // `true?` used to accept a variable named `tru`, whose value can be false

@@ -630,6 +630,7 @@ export const RULES = [
     weight: MEDIUM,
     defaultOn: true,
     scope: 'line',
+    needsCode: true,
     message: 'This test cannot fail, so it checks nothing.',
     appliesTo: (file) => file.isTest && (JAVASCRIPT_EXTENSIONS.includes(file.extension) || file.extension === 'py'),
     check: (ctx) => {
@@ -642,8 +643,10 @@ export const RULES = [
         return matchesAny(codeBeforeComment(ctx.text, '#'), PLACEHOLDER_TEST_LINES);
       }
       // A fixture string or a trailing comment can hold the same text, and neither
-      // is a test that cannot fail (codex P2 on #199).
-      const code = codeBeforeComment(ctx.text, '//');
+      // is a test that cannot fail (codex P2 on #199). The tracked JavaScript code
+      // view also elides lines inside a multiline template fixture, not just
+      // same-line strings (codex P2 on #199).
+      const code = ctx.code ?? codeBeforeComment(ctx.text, '//');
       if (matchesAny(withoutStrings(code), PLACEHOLDER_TEST_ASSERTIONS)) {
         return true;
       }
